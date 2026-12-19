@@ -45,6 +45,7 @@ document.querySelector('[data-search]')?.addEventListener('click',openSearch);
 document.querySelector('[data-close-search]')?.addEventListener('click',()=>dialog.close());
 input?.addEventListener('input',search);
 document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&dialog.open){event.preventDefault();dialog.close();return;}
   if(event.key==='/'&&!dialog.open&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)){event.preventDefault();openSearch();}
 });
 document.querySelector('[data-copy]')?.addEventListener('click',async event=>{
