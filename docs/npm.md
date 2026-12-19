@@ -4,15 +4,15 @@ The MIT-licensed `local-inference-hub` npm package is a standalone CLI applicati
 
 ## Install
 
-After a release is on the public npm registry, install it with:
+Install the latest public release with:
 
 ```sh
-npm install -g local-inference-hub@0.4.0
+npm install -g local-inference-hub
 local-inference-hub --version
 local-inference-hub --help
 ```
 
-Alternatively, download the verified `npm-package` artifact from a successful CI run, extract its tarball, and install it with `npm install -g ./local-inference-hub.tgz`. Use a trusted build from this repository, not a third-party archive. This also works before the first registry release.
+Alternatively, download the npm tarball asset from a [GitHub release](https://github.com/ianchak/local-inference-hub/releases) or the verified `npm-package` artifact from a successful CI run (extract that artifact first). Install with `npm install -g ./local-inference-hub.tgz`. Use a trusted build from this repository, not a third-party archive. The CI artifact also works before the first registry release.
 
 Create a private working directory, enter it and run `local-inference-hub init`. The command does not overwrite existing configuration, does not print tokens, and disables all routes. It creates a loopback-only configuration and independent worker, admin and dashboard credentials. On Windows protect the directory with restrictive NTFS ACLs; on POSIX the two files are created with mode 0600. Never commit `.env` or agent data. Create a dedicated workspace and edit the JSON file according to the [README](../README.md) and [Windows deployment guide](windows.md).
 
@@ -39,10 +39,16 @@ Run `local-inference-hub backup` (optional explicit new output filename) from th
 
 ## Maintainer release procedure
 
-1. Bump package.json and package-lock.json together; update CHANGELOG.md.
-2. Run `npm ci`, `npm test`, and `npm run test:package`. CI runs the same built-tarball installation test on Windows and Ubuntu; the Ubuntu tarball is uploaded as an artifact.
-3. For the **first** npm publication, the authorized npm account must claim the unscoped name (verify availability immediately before publishing). Sign in with `npm login` on your own secure machine, enable account 2FA, verify `npm whoami`, and publish the exact verified tarball: `npm publish ./local-inference-hub.tgz --access public`. Never share a token, login cookie or OTP with others.
-4. In package settings on npmjs.com, configure a GitHub Actions trusted publisher: owner `ianchak`, repository `local-inference-hub`, workflow `publish.yml`, environment `npm`. Configure the matching GitHub environment to restrict deployments to main and require maintainer approval where available. Grant direct publish permission (or use a separately reviewed staged workflow). Complete publisher setup within npm's validation period. No `NPM_TOKEN` is needed.
-5. For subsequent releases, run **Publish npm package** manually from main with the exact version. The workflow audits, tests, packs and installs the package, then publishes that exact archive with provenance via OIDC. No pull request or fork publish trigger exists. Review the release on npmjs.com and verify `npm view local-inference-hub version` before announcing it. Do not republish a version.
+The initial 0.4.0 release is manual: the authorized npm account must claim the unscoped name (verify availability immediately before publishing). Sign in with `npm login` on your own secure machine, enable account 2FA, verify `npm whoami`, and publish the exact verified tarball: `npm publish ./local-inference-hub.tgz --access public`. Never share a token, login cookie or OTP with others.
 
-References: [npm public packages](https://docs.npmjs.com/creating-and-publishing-unscoped-public-packages/) and [trusted publishing](https://docs.npmjs.com/trusted-publishers/).
+For automatic releases, configure npm's GitHub Actions trusted publisher: owner `ianchak`, repository `local-inference-hub`, workflow `publish.yml`, environment `npm`, direct publish permission. The GitHub environment allows only the main branch. Complete a successful OIDC publish within npm's trusted-publisher validation period; no `NPM_TOKEN` is needed. The initial manual release must succeed before configuring trust.
+
+After setup, every push to main runs all CI jobs, on Windows/Ubuntu, Docker and Chromium. Only successful runs build an exact versioned tarball, verify its fresh installation, publish it with OIDC provenance, and attach it to a matching GitHub release and source-commit tag. Concurrent release runs queue in GitHub Actions (up to 100 pending). Rerun a failed workflow after addressing the failure; never disable the verification gates or delete a published npm version.
+
+### Versioning
+
+The checked-in package.json/package-lock.json version is a **release-series baseline**. The release workflow adds its monotonically increasing GitHub Actions run number to the baseline patch number in the build workspace without committing changes or pushing a version-bump commit back to main. Example: baseline 0.4.0, run 7 → 0.4.7. Failed runs can create gaps; reruns retain the same number. When deliberately changing major/minor series, update the baseline in both files. Use release notes for semantic breaking changes and review them before merging.
+
+If a retry finds its version already in npm, it verifies the registry's immutable tarball integrity and creates any missing matching GitHub release. An older build cannot move the latest dist-tag backwards; it receives a build-number tag instead. A mismatch fails closed and must be investigated. Release GitHub tags point at the actual source SHA, not at a moving main branch.
+
+References: [npm public packages](https://docs.npmjs.com/creating-and-publishing-unscoped-public-packages/), [trusted publishing](https://docs.npmjs.com/trusted-publishers/), [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).

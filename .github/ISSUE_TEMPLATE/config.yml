@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Questions and community discussions
+    url: https://github.com/ianchak/local-inference-hub/discussions
+    about: Ask setup questions, share use cases, and discuss ideas.
   - name: Security reporting guidance
     url: https://github.com/ianchak/local-inference-hub/blob/main/SECURITY.md
     about: Do not submit a public issue with details of a security vulnerability.
