@@ -2,7 +2,7 @@
 
 Private, single-operator AI gateway for a trusted LAN. Run it on a Windows worker and connect from an Ubuntu orchestration server (for example Hermes Agent). Separates true OpenAI-compatible inference from delegation to official local agent CLIs. No scraping, OAuth token extraction, or unofficial provider protocols.
 
-**Version 0.2.0 — production-hardening release candidate.** Durable SQLite state, transactional provider budgets, usage telemetry, and recovery safeguards are implemented and covered by automated tests using mock upstreams and real fixture subprocesses. Installation and live CLI/provider compatibility on the actual Windows worker remain acceptance requirements.
+**Version 0.3.0 — dashboard and production-hardening release candidate.** Durable SQLite state, transactional provider budgets, usage telemetry, and recovery safeguards are implemented and covered by automated tests using mock upstreams and real fixture subprocesses. Installation and live CLI/provider compatibility on the actual Windows worker remain acceptance requirements.
 
 ## Architecture
 
@@ -16,7 +16,9 @@ flowchart TD
   B --> I[Allowlisted inference router]
   I --> L[Local llama.cpp]
   I --> P[OpenAI-compatible APIs]
-  D[Studio dashboard / Prometheus] -->|Authenticated HTTPS| G
+  U[Operator browser] -->|HTTPS or SSH tunnel| D[Docker dashboard on Ubuntu]
+  D -->|Scoped HTTPS token| G
+  M[Prometheus] -->|Authenticated HTTPS| G
 ```
 
 - Node.js 24+, TypeScript, Fastify, Zod, built-in SQLite.
@@ -27,6 +29,7 @@ flowchart TD
 - Persistent provider/model usage and conservative settlement when upstream usage is missing; admin-only budget adjustment and verified-charge reconciliation.
 - Source IP allowlist, bearer auth, optional TLS (required by default on LAN), separate admin token, explicit provider/model/project allowlists.
 - Authenticated metrics, history, budget audit, liveness/readiness, verified SQLite backup script.
+- Docker-hosted React dashboard with live usage, budgets, job metadata, secure sessions and audited budget editing.
 - No automatic retries or paid fallback, no credential forwarding to clients.
 
 ## Quick start (Windows)
@@ -72,6 +75,9 @@ All endpoints require the worker or admin bearer token unless marked admin-only.
 | GET /v1/models | Enabled inference aliases (not CLI agents) |
 | POST /v1/chat/completions | Validated request to a configured upstream; reservation ID response header |
 | POST /v1/jobs | Submit job, HTTP 202; reused idempotency key returns 200 |
+| GET /v1/jobs | List recent job metadata, optional status and limit |
+| GET /v1/dashboard/snapshot | Dashboard token only: provider usage, history, job metadata, workload counts |
+| PUT /v1/dashboard/budgets/:id | Dashboard token only: audited budget update with expected policy |
 | GET /v1/jobs/:id | Poll persisted status/result |
 | GET /v1/jobs/:id/events | Status snapshots and heartbeats as SSE |
 | DELETE /v1/jobs/:id | Request cancellation |
@@ -126,6 +132,7 @@ Use `stream: true` for SSE. The gateway asks compatible upstreams to include usa
 
 ## Production deployment and upgrade
 
+- [Docker dashboard setup and network/firewall configuration](docs/dashboard.md)
 - [Windows deployment and recovery](docs/windows.md)
 - [Hermes integration](docs/hermes.md)
 - [Usage monitoring and budget operations](docs/budgets.md)

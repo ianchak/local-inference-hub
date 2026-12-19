@@ -3,6 +3,7 @@
   "port": 8787,
   "allowedIps": [],
   "allowInsecureLanHttp": false,
+  "dashboardTokenEnv": "GATEWAY_DASHBOARD_TOKEN",
   "maxQueued": 20,
   "maxRetained": 200,
   "maxInferenceConcurrent": 4,

@@ -30,7 +30,7 @@ Only the machine owner should edit .env, gateway.config.json, TLS keys and CLI c
 
 ## Persistent state, recovery, upgrade
 
-Merge the new example budget/provider entries before enabling any route. Metered budgets start at zero. Generate a separate random admin token if the studio dashboard needs to change budgets. Keep all runtime files and backup files out of Git.
+Merge the new example budget/provider entries before enabling any route. Metered budgets start at zero. Generate a separate random admin token for direct operator API use. For the Docker dashboard use a distinct GATEWAY_DASHBOARD_TOKEN with only metadata and budget-update permissions. See [Docker dashboard setup](dashboard.md) for the firewall script, source scope, and certificate configuration. Keep all runtime files and backup files out of Git.
 
 Store the database on a local NTFS volume (not OneDrive, SMB or other network share). Use restrictive NTFS ACLs on the data directory as well as credentials. The gateway holds an exclusive lock database for its lifetime; do not delete the lock database while any instance might be running. Do not run two gateway instances against one database.
 

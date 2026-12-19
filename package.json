@@ -1,6 +1,6 @@
 {
   "name": "local-inference-hub",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,16 +9,28 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/main.ts",
     "dev": "node --watch --env-file-if-exists=.env src/main.ts",
-    "check": "tsc --noEmit",
-    "test": "node --test test/gateway.test.ts test/budgets.test.ts",
-    "backup": "node --env-file-if-exists=.env scripts/backup.ts"
+    "check": "tsc --noEmit && tsc -p dashboard/tsconfig.json",
+    "test": "node --test test/gateway.test.ts test/budgets.test.ts test/dashboard.test.ts",
+    "backup": "node --env-file-if-exists=.env scripts/backup.ts",
+    "build:dashboard": "vite build --config dashboard/vite.config.ts",
+    "build": "npm run check && npm run build:dashboard",
+    "start:dashboard": "node --env-file-if-exists=.env.dashboard src/dashboard-main.ts",
+    "test:browser": "playwright test test/dashboard.browser.spec.ts --workers=1"
   },
   "dependencies": {
     "fastify": "^5.6.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.0.0",
-    "typescript": "~5.9.3"
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.4"
   }
 }

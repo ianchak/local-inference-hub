@@ -1,0 +1,39 @@
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${DASHBOARD_BIND_IP:-127.0.0.1}:8788:8788"
+    environment:
+      HUB_URL: "${HUB_URL:?Set HUB_URL in .env.dashboard}"
+      DASHBOARD_ORIGIN: "${DASHBOARD_ORIGIN:-http://localhost:8788}"
+      DASHBOARD_SESSION_MINUTES: "${DASHBOARD_SESSION_MINUTES:-480}"
+      DASHBOARD_HUB_TOKEN_FILE: /run/secrets/dashboard_token
+      DASHBOARD_PASSWORD_FILE: /run/secrets/dashboard_password
+      NODE_EXTRA_CA_CERTS: /run/certs/hub-ca.pem
+    secrets:
+      - dashboard_token
+      - dashboard_password
+    volumes:
+      - type: bind
+        source: "${HUB_CA_FILE:-./certs/hub-ca.pem}"
+        target: /run/certs/hub-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777,noexec,nosuid,nodev
+    mem_limit: 256m
+    pids_limit: 100
+    cpus: 1.0
+secrets:
+  dashboard_token:
+    file: "${DASHBOARD_TOKEN_FILE:-./secrets/dashboard-token}"
+  dashboard_password:
+    file: "${DASHBOARD_PASSWORD_FILE:-./secrets/dashboard-password}"

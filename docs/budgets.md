@@ -132,3 +132,7 @@ curl -fsS -X POST "$GATEWAY_URL/v1/usage/transactions/RESERVATION_ID/reconcile" 
 ```
 
 Reconciliation works only on settled metered rows, is audited, and changes the corresponding original admission period total. Never guess lower charges to free budget. No actual provider invoice or remaining credit balance is pulled automatically.
+
+## Dashboard
+
+The [Docker dashboard](dashboard.md) displays the same durable usage and remaining balances, and edits existing budget limits through a separately scoped token. Changes are checked for concurrent updates and recorded in the existing audit ledger. Lowering limits affects new admissions. Pausing also prevents queued CLI jobs from dispatching; running work may finish.

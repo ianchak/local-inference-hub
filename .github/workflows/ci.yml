@@ -18,5 +18,46 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npm run build:dashboard
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
+
+  docker-dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose
+        run: docker compose --env-file .env.dashboard.example -f compose.dashboard.yaml config -q
+      - name: Build dashboard image
+        run: docker build -f Dockerfile.dashboard -t hub-dashboard:ci .
+      - name: Check hardened runtime
+        run: |
+          docker run -d --name hub-dashboard --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:size=16m \
+            -e HUB_URL=https://example.invalid:8787 -e DASHBOARD_ORIGIN=http://localhost:8788 \
+            -e DASHBOARD_HUB_TOKEN=ci-dashboard-hub-token-for-test-only-00000 \
+            -e DASHBOARD_PASSWORD=ci-dashboard-password-for-test-only-00000 \
+            -p 127.0.0.1:8788:8788 hub-dashboard:ci
+          trap 'docker logs hub-dashboard; docker rm -f hub-dashboard' EXIT
+          for i in {1..20}; do curl -fsS http://localhost:8788/healthz && break; sleep 1; done
+          curl -fsS http://localhost:8788/healthz
+          curl -fsS http://localhost:8788/dashboard/ | grep -q 'Inference Hub'
+          test "$(docker exec hub-dashboard id -u)" != 0
+
+  browser-dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:dashboard
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dashboard-browser-screenshots
+          path: test-results/
+          if-no-files-found: ignore
