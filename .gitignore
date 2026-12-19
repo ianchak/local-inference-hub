@@ -11,3 +11,9 @@ certs/
 *.log
 coverage/
 dist/
+data/
+backups/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
