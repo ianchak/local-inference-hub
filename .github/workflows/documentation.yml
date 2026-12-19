@@ -1,0 +1,62 @@
+name: Documentation
+on:
+  pull_request:
+    paths:
+      - 'website/**'
+      - 'docs/**'
+      - '*.md'
+      - 'LICENSE'
+      - 'netlify.toml'
+      - 'test/docs.browser.spec.ts'
+      - '.github/workflows/documentation.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'docs/**'
+      - '*.md'
+      - 'LICENSE'
+      - 'netlify.toml'
+      - 'test/docs.browser.spec.ts'
+      - '.github/workflows/documentation.yml'
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            website/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix website
+      - name: Build and verify static documentation
+        env:
+          URL: https://docs.example.invalid
+        run: npm run build --prefix website
+      - run: npx playwright install --with-deps chromium
+      - name: Check documentation desktop and mobile
+        run: |
+          npm run preview --prefix website -- --port 3030 &
+          trap 'kill $! || true' EXIT
+          for i in {1..20}; do curl -fsS http://localhost:3030/ > /dev/null && break; sleep 1; done
+          curl -fsS http://localhost:3030/ > /dev/null
+          npx playwright test test/docs.browser.spec.ts --workers=1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: docs-browser-screenshots
+          path: test-results/docs-*.png
+          if-no-files-found: ignore
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stati-documentation
+          path: website/dist
+          if-no-files-found: error
+          overwrite: true

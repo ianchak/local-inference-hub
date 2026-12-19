@@ -1,0 +1,17 @@
+{
+  "name": "local-inference-hub-documentation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "sync": "node scripts/sync-docs.mjs",
+    "dev": "npm run sync && stati dev",
+    "build": "npm run sync && stati build --clean --force && node scripts/check-site.mjs",
+    "preview": "stati preview"
+  },
+  "devDependencies": {
+    "@stati/cli": "2.4.5",
+    "@stati/core": "2.11.14"
+  }
+}
