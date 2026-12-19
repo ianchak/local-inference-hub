@@ -9,7 +9,7 @@ Connect authorized Codex CLI and Claude Code sessions, local LLM servers and Ope
 
 Run the worker natively on Windows (where your official CLIs are authenticated) and connect remotely from an Ubuntu orchestration server or other trusted LAN clients. The dashboard and worker operate independently, with verified HTTPS and separately scoped credentials. No scraping, OAuth token extraction, or unofficial provider protocols.
 
-**Version 0.3.1 — reliability and community release.** Automated coverage includes Windows, Ubuntu, Docker and browser workflows, using mocked providers and fixture subprocesses. Target-machine TLS, network configuration and official CLI compatibility still require local acceptance testing.
+**Version 0.4.0 — npm distribution and community release.** Automated coverage includes Windows, Ubuntu, Docker and browser workflows, using mocked providers and fixture subprocesses. Target-machine TLS, network configuration and official CLI compatibility still require local acceptance testing.
 
 [Windows setup](docs/windows.md) · [Docker dashboard setup](docs/dashboard.md) · [Budget operations](docs/budgets.md) · [Hermes integration](docs/hermes.md)
 
@@ -41,7 +41,30 @@ flowchart TD
 - Docker-hosted React dashboard with live usage, budgets, job metadata, secure sessions and audited budget editing.
 - No automatic retries or paid fallback, no credential forwarding to clients.
 
-## Quick start (Windows)
+## Install with npm (Windows, Linux, macOS)
+
+Requires Node.js 24+ and npm. The npm package includes the compiled gateway, dashboard assets, configuration templates and backup command; no TypeScript compiler or Git checkout is required. Install your official provider CLIs separately and authenticate under your dedicated worker identity.
+
+Once the first release is published to the public npm registry:
+
+```sh
+npm install --global local-inference-hub@0.4.0
+mkdir hub-state
+cd hub-state
+local-inference-hub init
+```
+
+Run these commands in a dedicated private directory outside source repositories. Initialization creates `gateway.config.json` and `.env` with independent random tokens, a loopback listener and **all providers disabled**. It refuses to overwrite existing files. Create your dedicated workspace, follow the configuration steps below, then start the gateway:
+
+```sh
+local-inference-hub start
+```
+
+Use `local-inference-hub --help` for available commands, `local-inference-hub backup` for verified ledger backups, and `local-inference-hub dashboard` for a native dashboard deployment (see [npm deployment guide](docs/npm.md)). Docker remains the recommended isolated dashboard setup; use the repository's Compose configuration. Do not expose either service directly to the internet.
+
+See [npm installation and upgrades](docs/npm.md) for registry-independent tarball installation and platform-specific deployment notes.
+
+## Quick start from source (Windows)
 
 Prerequisites: Node.js 24+, Git, official Codex and/or Claude Code installed. Prefer a dedicated, non-admin Windows worker account or VM. Sign in with each official CLI under that identity and test it separately.
 
@@ -56,7 +79,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 Generate separate random secrets for `GATEWAY_ADMIN_TOKEN` (direct admin API) and `GATEWAY_DASHBOARD_TOKEN` (Docker dashboard). Store credentials in a private local secret store or .env; never send admin or dashboard tokens to Hermes agents. Omitted credentials disable the corresponding privileged interfaces. Gateway credentials cannot be passed as CLI or upstream credentials.
 
-Edit `gateway.config.json`:
+Edit `gateway.config.json` (applicable to both source and npm installations):
 
 1. Set an existing, dedicated workspace directory for `sandbox`.
 2. Set absolute paths to actual native CLI executables. Use `Get-Command codex,claude -All` to inspect installed commands. The gateway rejects .cmd/.bat/.ps1 wrappers. If the official installation supplies a JS entry point, set the executable to Node's absolute path and `prefixArgs` to the absolute JS entry path. Never point it at a shell.

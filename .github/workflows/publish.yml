@@ -1,0 +1,55 @@
+name: Publish npm package
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact package.json version to publish
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Check release version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: node -e "if (require('./package.json').version !== process.env.REQUESTED_VERSION) throw new Error('Release version must match package.json')"
+      - run: npm ci
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run test:package -- ./local-inference-hub.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-npm-package
+          path: local-inference-hub.tgz
+          if-no-files-found: error
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-npm-package
+      # npm's trusted publisher is configured by the package owner on npmjs.com.
+      - run: npm publish ./local-inference-hub.tgz --access public --provenance

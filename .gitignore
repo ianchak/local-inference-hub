@@ -23,3 +23,6 @@ secrets/
 
 test-results/
 playwright-report/
+
+# Local npm release archives
+*.tgz
