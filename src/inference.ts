@@ -1,9 +1,9 @@
 import { StringDecoder } from 'node:string_decoder';
-import type { UsageReport } from './usage.ts';
+import { validTokenCount, type UsageReport } from './usage.ts';
 import { HttpError } from './errors.ts';
 
 type Pricing={inputUsdPerMillion:number;outputUsdPerMillion:number};
-const count=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+const count=validTokenCount;
 export function parseUsage(data:unknown):UsageReport|undefined{
   if(typeof data!=='object'||data===null)return;
   const u=(data as {usage?:{prompt_tokens?:unknown;completion_tokens?:unknown;prompt_tokens_details?:{cached_tokens?:unknown}}}).usage;
@@ -38,19 +38,40 @@ export function quote(body:Record<string,unknown>,limit:number,maxInputBytes:num
 }
 export class SseUsage {
   usage?:UsageReport;
-  done=false;
+  private terminal=false;
+  private invalid=false;
+  get done(){return this.terminal&&!this.invalid;}
   private decoder=new StringDecoder('utf8');
   private pending='';
+  private data:string[]=[];
+  private event='';
   feed(chunk:Buffer){
     this.pending+=this.decoder.write(chunk);
     const lines=this.pending.split('\n');this.pending=lines.pop()??'';
     for(const line of lines)this.line(line);
   }
-  end(){this.pending+=this.decoder.end();if(this.pending)this.line(this.pending);this.pending='';}
-  private line(line:string){
-    if(!line.startsWith('data:'))return;
-    const data=line.slice(5).trim();
-    if(data==='[DONE]'){this.done=true;return;}
-    try {const report=parseUsage(JSON.parse(data));if(report)this.usage=report;}catch{/* Not a JSON usage event. */}
+  end(){
+    this.pending+=this.decoder.end();
+    if(this.pending)this.line(this.pending);
+    this.pending='';this.dispatch();
+  }
+  private line(raw:string){
+    const line=raw.endsWith('\r')?raw.slice(0,-1):raw;
+    if(!line){this.dispatch();return;}
+    if(line.startsWith('event:'))this.event=line.slice(6).trim();
+    if(line.startsWith('data:'))this.data.push(line.slice(5).replace(/^ /,''));
+  }
+  private dispatch(){
+    const payload=this.data.join('\n').trim(),event=this.event;
+    this.data=[];this.event='';
+    if(event==='error')this.invalid=true;
+    if(!payload)return;
+    if(this.terminal){this.invalid=true;return;}
+    if(payload==='[DONE]'){this.terminal=true;return;}
+    try{
+      const parsed=JSON.parse(payload);
+      if(parsed&&typeof parsed==='object'&&('error' in parsed||parsed.type==='error')){this.invalid=true;return;}
+      const report=parseUsage(parsed);if(report)this.usage=report;
+    }catch{/* Non-JSON extension event; do not use it as usage. */}
   }
 }

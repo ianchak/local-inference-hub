@@ -14,7 +14,10 @@ const MICRO=1_000_000;
 const toMicros=(n:number)=>Math.ceil(n*MICRO-1e-8);
 const capMicros=(n:number)=>Math.floor(n*MICRO+1e-8);
 const USD=(n:number)=>n/MICRO;
-const token=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:0;
+// A report exceeding 100M tokens for one invocation is not credible for this
+// gateway's input/output/deadline limits. Reject it instead of poisoning counters.
+export const validTokenCount=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=100_000_000;
+const token=(n:unknown)=>validTokenCount(n)?n:0;
 const validMoney=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1_000_000_000;
 const iso=()=>new Date().toISOString();
 
@@ -62,10 +65,11 @@ export class Usage {
     }catch(error){try{this.db?.close();}catch{}this.lock?.close();throw error;}
   }
   transaction<T>(fn:()=>T):T {
+    const maintainedBefore=this.maintainedDay;
     try{this.db.exec('BEGIN IMMEDIATE');}
     catch(e){this.healthy=false;throw e;}
     try{const result=fn();this.db.exec('COMMIT');return result;}
-    catch(e){try{this.db.exec('ROLLBACK');}catch{this.healthy=false;}if(!(e instanceof HttpError))this.healthy=false;throw e;}
+    catch(e){this.maintainedDay=maintainedBefore;try{this.db.exec('ROLLBACK');}catch{this.healthy=false;}if(!(e instanceof HttpError))this.healthy=false;throw e;}
   }
   policy(provider:string):BudgetPolicy{
     if(!Object.hasOwn(this.config.budgets,provider))throw new HttpError(404,'Unknown budget provider');
@@ -86,7 +90,7 @@ export class Usage {
   }
   // Aggregate by admission time, not completion time, to avoid reset races.
   private aggregate(field:'provider'|'route',key:string,since:string,provider?:string):Aggregate{
-    return this.db.prepare(`SELECT count(*) requests,
+    const statement=this.db.prepare(`SELECT count(*) requests,
       coalesce(sum(CASE WHEN state='settled' AND outcome='succeeded' THEN 1 ELSE 0 END),0) completed,
       coalesce(sum(CASE WHEN state='settled' AND outcome<>'succeeded' THEN 1 ELSE 0 END),0) failed,
       coalesce(sum(state<>'settled'),0) pending, coalesce(sum(outcome='upstream_rate_limited'),0) rateLimited,
@@ -95,7 +99,16 @@ export class Usage {
       coalesce(sum(charged_micros),0) chargedMicros,
       coalesce(sum(CASE WHEN state<>'settled' THEN reserved_micros ELSE 0 END),0) reservedMicros,
       coalesce(sum(cost_kind='reserved'),0) unknown
-      FROM reservations WHERE ${field}=? AND admitted_at>=?${provider?' AND provider=?':''}`).get(key,since,...(provider?[provider]:[])) as unknown as Aggregate;
+      FROM reservations WHERE ${field}=? AND admitted_at>=?${provider?' AND provider=?':''}`);
+    statement.setReadBigInts(true);
+    const row=statement.get(key,since,...(provider?[provider]:[]))!;
+    // All admission caps are well below JS safe micro-dollar precision. An
+    // unexpectedly larger total remains over-budget; never fail a read.
+    return Object.fromEntries(Object.entries(row).map(([k,v])=>[k,Number(v)])) as Aggregate;
+  }
+  routeRequestsToday(route:string){return this.aggregate('route',route,iso().slice(0,10)).requests;}
+  hasUnsettledPriorDay(provider:string,day=iso().slice(0,10)){
+    return !!this.db.prepare("SELECT 1 FROM reservations WHERE provider=? AND state<>'settled' AND admitted_at<? LIMIT 1").get(provider,day);
   }
   reserve(opts:{id?:string;provider:string;route:string;routeDailyLimit:number;reservationUsd:number}):string{
     // Caller wraps this and any associated job insert in a single transaction.
@@ -114,7 +127,7 @@ export class Usage {
     }
     // A prior-period request still running must settle before new-period metered admission,
     // so rollover cannot hide outstanding spend.
-    if(p.billing==='metered'&&this.db.prepare("SELECT 1 FROM reservations WHERE provider=? AND state<>'settled' AND admitted_at<? LIMIT 1").get(opts.provider,day))reject('Provider has unsettled prior-day reservations');
+    if(p.billing==='metered'&&this.hasUnsettledPriorDay(opts.provider,day))reject('Provider has unsettled prior-day reservations');
     const id=opts.id??randomUUID();
     this.db.prepare('INSERT INTO reservations(id,provider,route,billing,admitted_at,state,reserved_micros) VALUES(?,?,?,?,?,?,?)').run(id,opts.provider,opts.route,p.billing,now,'reserved',micros);
     return id;

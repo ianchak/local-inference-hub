@@ -75,7 +75,7 @@ Docker Desktop on Windows is also possible: use an HTTPS hub hostname resolving 
 - Live provider/route readiness, admitted/completed/failed usage, token counts, and USD charged, reserved, and remaining for metered providers.
 - Daily/monthly UTC request allowances; 14-day interactive usage trends and running/queued workload counts.
 - Recent metadata-only CLI jobs (search and status filter); no prompt or result content. API inference is represented by in-flight counts, not individual job records.
-- Edit existing provider limits independently of other providers, pause/resume new admissions, and reject concurrent stale edits. All changes are persisted and audited by the Windows ledger. Lowering a limit does not cancel already admitted work. Pausing additionally prevents queued CLI jobs from dispatching; running work may finish.
+- Edit existing provider limits independently of other providers, pause/resume new admissions, and reject concurrent stale edits. All changes are persisted and audited by the Windows ledger. Lowering a limit does not cancel already admitted work. Pausing immediately cancels queued CLI jobs using that budget provider and blocks new admissions; running work may finish.
 - Explicit offline/stale-data warning. On upstream failure the dashboard cannot change budgets; the native worker continues enforcing its last persisted settings. Sessions expire and are cleared on restart.
 - Subscription quotas/credits are **local request allowances**, not vendor-reported remaining balances. Metered USD is a conservative gateway estimate or reconciled amount; other clients and provider fees may not be reflected.
 

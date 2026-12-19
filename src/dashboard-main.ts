@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { HttpError } from './errors.ts';
+import { dashboardSnapshot } from './dashboard-contract.ts';
+import { budgetPolicy } from './config.ts';
 import { registerDashboard, type DashboardClient } from './dashboard.ts';
 
 const settings=z.object({
@@ -38,7 +40,11 @@ export function hubClient(config:DashboardSettings,fetcher:typeof fetch=fetch):D
       const chunks:Buffer[]=[];let size=0;
       try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>8*1024*1024){await reader.cancel();throw new Error('Response too large');}chunks.push(Buffer.from(value));}}
       finally{reader.releaseLock();}
-      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      let decoded:unknown;
+      try{decoded=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new HttpError(502,'Hub returned an incompatible response; check worker version');}
+      const parsed=(body===undefined?dashboardSnapshot:budgetPolicy).safeParse(decoded);
+      if(!parsed.success)throw new HttpError(502,'Hub returned an incompatible response; check worker version');
+      return parsed.data;
     }catch(error){if(error instanceof HttpError)throw error;throw new HttpError(502,'Hub unreachable; check connectivity and TLS trust');}
   };
   return {snapshot:()=>request('/v1/dashboard/snapshot'),update:(id,body)=>request('/v1/dashboard/budgets/'+encodeURIComponent(id),body)};

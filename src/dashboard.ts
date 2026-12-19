@@ -107,7 +107,7 @@ export function registerDashboard(app:FastifyInstance,config:{origin:string;sess
   app.put<{Params:{id:string}}>('/dashboard/api/budgets/:id',{...opts,bodyLimit:8192},async req=>{
     authorizeWrite(req);
     const parsed=policyUpdate.safeParse(req.body);if(!parsed.success)throw new HttpError(400,'Invalid budget limits');
-    if(!/^[a-zA-Z0-9._-]{1,80}$/.test(req.params.id))throw new HttpError(400,'Invalid provider ID');
+    if(!/^[a-zA-Z0-9._-]{1,80}$/.test(req.params.id)||req.params.id==='.'||req.params.id==='..')throw new HttpError(400,'Invalid provider ID');
     return client.update(req.params.id,parsed.data);
   });
   app.addHook('onClose',async()=>{sessions.clear();attempts.clear();});

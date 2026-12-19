@@ -26,6 +26,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - name: Validate Compose
         run: docker compose --env-file .env.dashboard.example -f compose.dashboard.yaml config -q
       - name: Build dashboard image
@@ -42,6 +45,8 @@ jobs:
           curl -fsS http://localhost:8788/healthz
           curl -fsS http://localhost:8788/dashboard/ | grep -q 'Inference Hub'
           test "$(docker exec hub-dashboard id -u)" != 0
+      - name: Test Compose secrets and TLS verification
+        run: bash test/docker-compose-tls.sh
 
   browser-dashboard:
     runs-on: ubuntu-latest

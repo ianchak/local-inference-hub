@@ -1,0 +1,55 @@
+name: Bug report
+description: Report a reproducible defect in the hub or dashboard
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: Do not include real bearer tokens, API keys, CLI credentials, prompts, or private logs. Report vulnerabilities privately using SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Hub version or commit
+      placeholder: v0.3.1 or commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Component
+      options:
+        - Windows worker / CLI adapter
+        - Inference API
+        - Job queue / recovery
+        - Budget ledger / usage
+        - Docker dashboard
+        - Networking / deployment
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node version, Docker version if applicable, and sanitized provider configuration.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Prefer a minimal fixture that does not make paid provider requests.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized diagnostics (optional)
+      description: Remove secrets, paths to personal files, and private prompts/results.
+      render: text
