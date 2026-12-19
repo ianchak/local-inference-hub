@@ -1,7 +1,9 @@
 name: CI
 on:
   push:
+    branches-ignore: [main]
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -28,6 +30,7 @@ jobs:
           name: npm-package
           path: local-inference-hub.tgz
           if-no-files-found: error
+          overwrite: true
       - run: npm audit --omit=dev --audit-level=high
 
   docker-dashboard:
@@ -74,3 +77,4 @@ jobs:
           name: dashboard-browser-screenshots
           path: test-results/
           if-no-files-found: ignore
+          overwrite: true

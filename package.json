@@ -9,7 +9,7 @@
     "start": "node --env-file-if-exists=.env src/main.ts",
     "dev": "node --watch --env-file-if-exists=.env src/main.ts",
     "check": "tsc --noEmit && tsc -p dashboard/tsconfig.json",
-    "test": "node --test test/gateway.test.ts test/budgets.test.ts test/dashboard.test.ts test/resilience.test.ts",
+    "test": "node --test test/gateway.test.ts test/budgets.test.ts test/dashboard.test.ts test/resilience.test.ts test/release.test.mjs",
     "backup": "node --env-file-if-exists=.env scripts/backup.ts",
     "build:dashboard": "vite build --config dashboard/vite.config.ts",
     "build": "npm run check && npm run build:dashboard",

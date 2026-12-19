@@ -1,49 +1,59 @@
-name: Publish npm package
+name: Release on main
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Exact package.json version to publish
-        required: true
-        type: string
+  push:
+    branches: [main]
 permissions:
   contents: read
+# Serial release processing, queue rather than cancel newer pushes.
 concurrency:
   group: npm-publish
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   verify:
-    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+  pack:
+    needs: verify
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      integrity: ${{ steps.package.outputs.integrity }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      - name: Check release version
-        env:
-          REQUESTED_VERSION: ${{ inputs.version }}
-        run: node -e "if (require('./package.json').version !== process.env.REQUESTED_VERSION) throw new Error('Release version must match package.json')"
+      - name: Assign this push a deterministic patch version
+        id: version
+        run: |
+          version="$(node scripts/release.mjs prepare "$GITHUB_RUN_NUMBER" "$GITHUB_SHA")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: npm ci
-      - run: npm test
-      - run: npm audit --omit=dev --audit-level=high
-      - run: npm run test:package -- ./local-inference-hub.tgz
+      - name: Build and verify the actual release tarball
+        id: package
+        run: |
+          npm run test:package -- ./local-inference-hub.tgz
+          echo "integrity=$(node scripts/release.mjs integrity ./local-inference-hub.tgz)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: verified-npm-package
           path: local-inference-hub.tgz
           if-no-files-found: error
+          overwrite: true
   publish:
-    needs: verify
-    if: github.ref == 'refs/heads/main'
+    needs: pack
     runs-on: ubuntu-latest
     environment: npm
     permissions:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -51,5 +61,63 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: verified-npm-package
-      # npm's trusted publisher is configured by the package owner on npmjs.com.
-      - run: npm publish ./local-inference-hub.tgz --access public --provenance
+      - name: Publish with OIDC (idempotent on retry)
+        env:
+          VERSION: ${{ needs.pack.outputs.version }}
+          INTEGRITY: ${{ needs.pack.outputs.integrity }}
+        run: |
+          set -euo pipefail
+          test "$(node scripts/release.mjs integrity ./local-inference-hub.tgz)" = "$INTEGRITY"
+          if npm view "local-inference-hub@$VERSION" dist.integrity --json --prefer-online > "$RUNNER_TEMP/existing.json" 2> "$RUNNER_TEMP/registry.err"; then
+            # A rerun may have already published the same immutable version.
+            test "$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" "$RUNNER_TEMP/existing.json")" = "$INTEGRITY"
+            echo "Identical version already published; continuing."
+          elif grep -q 'E404' "$RUNNER_TEMP/registry.err"; then
+            if npm view local-inference-hub@latest version --json --prefer-online > "$RUNNER_TEMP/latest.json" 2> "$RUNNER_TEMP/registry.err"; then
+              latest="$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" "$RUNNER_TEMP/latest.json")"
+            elif grep -q 'E404' "$RUNNER_TEMP/registry.err"; then
+              latest=""
+            else
+              cat "$RUNNER_TEMP/registry.err"; exit 1
+            fi
+            tag="$(node scripts/release.mjs tag "$VERSION" "$latest" "$GITHUB_RUN_NUMBER")"
+            npm publish ./local-inference-hub.tgz --access public --provenance --tag "$tag"
+          else
+            cat "$RUNNER_TEMP/registry.err"; exit 1
+          fi
+  github-release:
+    needs: [pack, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-npm-package
+      - name: Publish matching GitHub release and tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.pack.outputs.version }}
+          INTEGRITY: ${{ needs.pack.outputs.integrity }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          test "$(node -e "console.log('sha512-'+require('node:crypto').createHash('sha512').update(require('node:fs').readFileSync('local-inference-hub.tgz')).digest('base64'))")" = "$INTEGRITY"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName > /dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+            echo "Release already exists for the expected source commit."
+          else
+            latest="$(npm view local-inference-hub@latest version --json --prefer-online | node -pe 'JSON.parse(require("node:fs").readFileSync(0,"utf8"))')"
+            is_latest=false
+            if [ "$latest" = "$VERSION" ]; then is_latest=true; fi
+            gh release create "$tag" ./local-inference-hub.tgz --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "Local Inference Hub $tag" --latest="$is_latest" \
+              --notes "Automated release from main commit $GITHUB_SHA. All Windows, Ubuntu, Docker and browser CI jobs and the installed-package smoke test passed.
+
+          Install: npm install --global local-inference-hub@$VERSION
+          npm: https://www.npmjs.com/package/local-inference-hub/v/$VERSION
+          The downloadable tarball is identical to the npm package."
+          fi

@@ -1,7 +1,8 @@
 # Local Inference Hub
 
-[![CI](https://github.com/ianchak/local-inference-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/ianchak/local-inference-hub/actions/workflows/ci.yml)
-[MIT License](LICENSE) · [Contributing](CONTRIBUTING.md) · [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md)
+[![CI](https://github.com/ianchak/local-inference-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/ianchak/local-inference-hub/actions/workflows/ci.yml) [![Release on main](https://github.com/ianchak/local-inference-hub/actions/workflows/publish.yml/badge.svg)](https://github.com/ianchak/local-inference-hub/actions/workflows/publish.yml)
+[![npm version](https://img.shields.io/npm/v/local-inference-hub)](https://www.npmjs.com/package/local-inference-hub)
+[MIT License](LICENSE) · [Discussions](https://github.com/ianchak/local-inference-hub/discussions) · [Contributing](CONTRIBUTING.md) · [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md)
 
 **A self-hosted control plane for AI inference and agent workloads on a trusted LAN.**
 
@@ -9,7 +10,7 @@ Connect authorized Codex CLI and Claude Code sessions, local LLM servers and Ope
 
 Run the worker natively on Windows (where your official CLIs are authenticated) and connect remotely from an Ubuntu orchestration server or other trusted LAN clients. The dashboard and worker operate independently, with verified HTTPS and separately scoped credentials. No scraping, OAuth token extraction, or unofficial provider protocols.
 
-**Version 0.4.0 — npm distribution and community release.** Automated coverage includes Windows, Ubuntu, Docker and browser workflows, using mocked providers and fixture subprocesses. Target-machine TLS, network configuration and official CLI compatibility still require local acceptance testing.
+**Release series 0.4.x — npm distribution and community releases.** Automated coverage includes Windows, Ubuntu, Docker and browser workflows, using mocked providers and fixture subprocesses. Target-machine TLS, network configuration and official CLI compatibility still require local acceptance testing.
 
 [Windows setup](docs/windows.md) · [Docker dashboard setup](docs/dashboard.md) · [Budget operations](docs/budgets.md) · [Hermes integration](docs/hermes.md)
 
@@ -45,10 +46,10 @@ flowchart TD
 
 Requires Node.js 24+ and npm. The npm package includes the compiled gateway, dashboard assets, configuration templates and backup command; no TypeScript compiler or Git checkout is required. Install your official provider CLIs separately and authenticate under your dedicated worker identity.
 
-Once the first release is published to the public npm registry:
+Install the latest published release from the public npm registry:
 
 ```sh
-npm install --global local-inference-hub@0.4.0
+npm install --global local-inference-hub
 mkdir hub-state
 cd hub-state
 local-inference-hub init
@@ -62,7 +63,7 @@ local-inference-hub start
 
 Use `local-inference-hub --help` for available commands, `local-inference-hub backup` for verified ledger backups, and `local-inference-hub dashboard` for a native dashboard deployment (see [npm deployment guide](docs/npm.md)). Docker remains the recommended isolated dashboard setup; use the repository's Compose configuration. Do not expose either service directly to the internet.
 
-See [npm installation and upgrades](docs/npm.md) for registry-independent tarball installation and platform-specific deployment notes.
+See [npm installation and upgrades](docs/npm.md) for registry-independent tarball installation and platform-specific deployment notes. Successful pushes to main automatically produce a tested npm package and a matching [GitHub release](https://github.com/ianchak/local-inference-hub/releases).
 
 ## Quick start from source (Windows)
 

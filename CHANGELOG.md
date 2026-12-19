@@ -1,5 +1,9 @@
 # Changelog
 
+## Automatic release series
+
+- Every successful main push builds and tests a distinct npm package, publishes via GitHub OIDC, and creates a tagged GitHub release with the identical tarball. Failed runs cannot release; reruns verify immutable artifact integrity.
+
 ## 0.4.0
 
 - Public npm-ready CLI package with precompiled gateway and dashboard, safe initialization, start/dashboard commands and verified SQLite backups.
