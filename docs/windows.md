@@ -27,3 +27,21 @@ Only the machine owner should edit .env, gateway.config.json, TLS keys and CLI c
 - [Claude Code automation](https://code.claude.com/docs/en/headless)
 - [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference)
 - [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)
+
+## Persistent state, recovery, upgrade
+
+Merge the new example budget/provider entries before enabling any route. Metered budgets start at zero. Generate a separate random admin token if the studio dashboard needs to change budgets. Keep all runtime files and backup files out of Git.
+
+Store the database on a local NTFS volume (not OneDrive, SMB or other network share). Use restrictive NTFS ACLs on the data directory as well as credentials. The gateway holds an exclusive lock database for its lifetime; do not delete the lock database while any instance might be running. Do not run two gateway instances against one database.
+
+Back up consistently with:
+
+```powershell
+npm run backup
+# Optional explicit, new destination
+npm run backup -- "D:\\PrivateBackups\\hub-2026-12-19.sqlite"
+```
+
+The backup script uses SQLite's online backup API and validates quick_check. Protect backups like stored agent results. Test recovery in a separate folder. Stop the worker and confirm all CLI processes exited before restoring a database; never restore an older ledger into live spend control without reconciling all spending since the backup. Retention and historical budgets use UTC dates and survive reboot.
+
+Graceful shutdown aborts inference, cancels queued/running CLI jobs, and waits for cleanup, with a 15-second supervisor deadline. After an abrupt termination, uncertain requests are settled conservatively. If a running CLI was interrupted, its provider remains paused. Verify no orphaned Codex/Claude or descendant processes remain and inspect the relevant Git worktree before unpausing through the admin budget API. Do not blindly retry cancelled or interrupted writes.

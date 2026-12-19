@@ -18,13 +18,15 @@
       "executable": "C:\\Path\\To\\codex.exe",
       "models": [],
       "allowWorkspaceWrite": false,
-      "dailyJobLimit": 20
+      "dailyJobLimit": 20,
+      "budgetProvider": "codex"
     },
     "claude": {
       "enabled": false,
       "executable": "C:\\Path\\To\\claude.exe",
       "models": [],
-      "dailyJobLimit": 20
+      "dailyJobLimit": 20,
+      "budgetProvider": "claude"
     }
   },
   "models": {
@@ -33,7 +35,8 @@
       "baseUrl": "http://127.0.0.1:8080/v1",
       "upstreamModel": "replace-with-server-model-id",
       "maxOutputTokens": 4096,
-      "dailyRequestLimit": 200
+      "dailyRequestLimit": 200,
+      "budgetProvider": "local"
     },
     "openai-api": {
       "enabled": false,
@@ -42,7 +45,47 @@
       "apiKeyEnv": "OPENAI_API_KEY",
       "tokenField": "max_completion_tokens",
       "maxOutputTokens": 4096,
-      "dailyRequestLimit": 50
+      "dailyRequestLimit": 50,
+      "budgetProvider": "openai-api",
+      "pricing": {
+        "inputUsdPerMillion": 0,
+        "outputUsdPerMillion": 0
+      },
+      "reservationUsd": 0.1
+    }
+  },
+  "databasePath": "data/gateway.sqlite",
+  "historyRetentionDays": 365,
+  "jobRetentionDays": 14,
+  "budgets": {
+    "codex": {
+      "billing": "subscription",
+      "dailyRequests": 20,
+      "monthlyRequests": 300
+    },
+    "claude": {
+      "billing": "subscription",
+      "dailyRequests": 20,
+      "monthlyRequests": 300
+    },
+    "local": {
+      "billing": "local",
+      "dailyRequests": 1000,
+      "monthlyRequests": 20000
+    },
+    "openai-api": {
+      "billing": "metered",
+      "dailyRequests": 50,
+      "monthlyRequests": 500,
+      "dailyUsd": 0,
+      "monthlyUsd": 0
+    },
+    "anthropic-api": {
+      "billing": "metered",
+      "dailyRequests": 50,
+      "monthlyRequests": 500,
+      "dailyUsd": 0,
+      "monthlyUsd": 0
     }
   }
 }

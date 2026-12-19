@@ -1,12 +1,14 @@
-import Fastify, {type FastifyInstance} from 'fastify';
+import Fastify, {LogController,type FastifyInstance} from 'fastify';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
 import { z } from 'zod';
-import { type Config, jobSchema } from './config.ts';
+import { type Config, jobSchema, budgetLimits, budgetPolicy } from './config.ts';
 import { type Runner } from './cli.ts';
-import { Jobs, HttpError } from './jobs.ts';
-import { Usage } from './usage.ts';
+import { Jobs } from './jobs.ts';
+import { HttpError } from './errors.ts';
+import { Usage, type UsageReport } from './usage.ts';
+import { parseUsage, estimateCost, quote, SseUsage } from './inference.ts';
 
 const digest=(s:string)=>createHash('sha256').update(s).digest();
 const chatSchema=z.object({
@@ -19,19 +21,25 @@ const chatSchema=z.object({
 }).strict();
 const err=(status:number,message:string)=>new HttpError(status,message);
 function take<T>(parsed:z.ZodSafeParseResult<T>):T {if(!parsed.success)throw err(400,'Invalid request: '+parsed.error.issues.map(i=>i.path.join('.')+': '+i.message).join('; '));return parsed.data;}
-export async function makeServer(config:Config,opts:{token?:string;runner?:Runner;fetcher?:typeof fetch;logger?:boolean}={}):Promise<FastifyInstance>{
+export async function makeServer(config:Config,opts:{token?:string;runner?:Runner;fetcher?:typeof fetch;logger?:boolean;adminToken?:string;databasePath?:string}={}):Promise<FastifyInstance>{
   const token=opts.token??process.env[config.tokenEnv];
   if(!token || token.length<32)throw new Error('Provide a gateway bearer token of at least 32 characters');
-  const app=Fastify({logger:opts.logger??true,disableRequestLogging:true,bodyLimit:1024*1024,requestTimeout:30000,
+  const adminToken=opts.adminToken??process.env[config.adminTokenEnv];
+  if(adminToken&&(adminToken.length<32||adminToken===token))throw new Error('Admin token must be distinct and at least 32 characters');
+  const app=Fastify({logger:opts.logger===false?false:{redact:['req.headers.authorization','headers.authorization','authorization']},logController:new LogController({disableRequestLogging:true}),bodyLimit:1024*1024,requestTimeout:30000,
     ...(config.tls?{https:{key:readFileSync(config.tls.keyFile),cert:readFileSync(config.tls.certFile)}}:{})});
-  const usage=new Usage(),jobs=new Jobs(config,usage,opts.runner);
+  const usage=new Usage(config,opts.databasePath),jobs=new Jobs(config,usage,opts.runner);
   const expected=digest('Bearer '+token);
+  const adminExpected=adminToken?digest('Bearer '+adminToken):undefined;
+  const isAdmin=(auth:string|undefined)=>!!adminExpected&&timingSafeEqual(digest(auth??''),adminExpected);
+  const controllers=new Set<AbortController>();
+  let closing=false;
   let minute=0,requestCount=0,activeInference=0;
   app.addHook('onRequest',async(req,reply)=>{
     reply.header('cache-control','no-store').header('x-content-type-options','nosniff');
     const ip=req.ip.replace(/^::ffff:/,'');
     if(config.allowedIps.length&&!config.allowedIps.includes(ip))throw err(403,'Client IP is not allowed');
-    if(!timingSafeEqual(digest(req.headers.authorization??''),expected))throw err(401,'Unauthorized');
+    if(!timingSafeEqual(digest(req.headers.authorization??''),expected)&&!isAdmin(req.headers.authorization))throw err(401,'Unauthorized');
     const window=Math.floor(Date.now()/60000);
     if(window!==minute){minute=window;requestCount=0;}
     if(++requestCount>config.requestsPerMinute)throw err(429,'Gateway request limit reached');
@@ -40,12 +48,69 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
     const code = typeof e==='object' && e!==null && 'statusCode' in e ? e.statusCode : undefined;
     const status=e instanceof HttpError?e.status:typeof code==='number'&&code>=400&&code<500?code:500;
     if(status===500)req.log.error({requestId:req.id},'Internal gateway failure');
-    return reply.code(status).send({error:{message:e instanceof HttpError?e.message:status===500?'Internal gateway failure':'Invalid request',type:'gateway_error'}});
+    return reply.code(status).send({error:{message:e instanceof HttpError?e.message:status===500?'Internal gateway failure':'Invalid request',type:e instanceof HttpError?e.code:'gateway_error'}});
   });
-  app.get('/health',async()=>({status:'ok',providers:Object.entries(config.cli).filter(([,p])=>p.enabled).map(([id])=>id),...jobs.stats()}));
+  app.get('/health',async()=>({status:usage.healthy?'ok':'degraded',providers:Object.entries(config.cli).filter(([,p])=>p.enabled).map(([id])=>id),...jobs.stats()}));
   app.get('/v1/models',async()=>({object:'list',data:Object.entries(config.models).filter(([,m])=>m.enabled).map(([id])=>({id,object:'model',owned_by:'studio-gateway'}))}));
   app.get('/v1/usage',async()=>usage.snapshot());
-  app.post('/v1/jobs',async(req,reply)=>reply.code(202).send(jobs.submit(take(jobSchema.safeParse(req.body)))));
+  app.get('/v1/usage/history',async()=>usage.history());
+  app.get('/v1/usage/transactions',async req=>{
+    if(!isAdmin(req.headers.authorization))throw err(403,'Admin token required');
+    const query=take(z.object({provider:z.string().regex(/^[a-zA-Z0-9._-]{1,80}$/).optional(),limit:z.coerce.number().int().min(1).max(200).default(50)}).strict().safeParse(req.query));
+    return usage.transactions(query.provider,query.limit);
+  });
+  app.post<{Params:{id:string}}>('/v1/usage/transactions/:id/reconcile',async req=>{
+    if(!isAdmin(req.headers.authorization))throw err(403,'Admin token required');
+    const body=take(z.object({actualUsd:z.number().min(0).max(1_000_000),reason:z.string().trim().min(1).max(500)}).strict().safeParse(req.body));
+    return usage.reconcile(req.params.id,body.actualUsd,body.reason);
+  });
+  app.get('/v1/budgets/audit',async req=>{if(!isAdmin(req.headers.authorization))throw err(403,'Admin token required');return usage.audit();});
+  app.get('/v1/budgets',async()=>({providers:usage.snapshot().providers}));
+  app.put<{Params:{id:string}}>('/v1/budgets/:id',async(req)=>{
+    if(!isAdmin(req.headers.authorization))throw err(403,'Admin token required');
+    const previous=usage.policy(req.params.id);
+    const limits=take(budgetLimits.extend({paused:z.boolean()}).safeParse(req.body));
+    take(budgetPolicy.safeParse({...limits,billing:previous.billing}));
+    return usage.updatePolicy(req.params.id,limits);
+  });
+  app.get('/metrics',async(_,reply)=>{
+    const snapshot=usage.snapshot(),lines=['# TYPE hub_provider_requests gauge','# TYPE hub_provider_charged_usd gauge','# TYPE hub_provider_reserved_usd gauge','# TYPE hub_provider_remaining_requests gauge','# TYPE hub_provider_remaining_usd gauge','# TYPE hub_provider_pending gauge','# TYPE hub_provider_reported_cost_usd gauge','# TYPE hub_provider_input_tokens gauge','# TYPE hub_provider_output_tokens gauge','# TYPE hub_provider_failed gauge','# TYPE hub_provider_unknown_cost gauge','# TYPE hub_provider_rate_limited gauge','# TYPE hub_provider_cached_input_tokens gauge','# TYPE hub_provider_paused gauge'];
+    for(const p of snapshot.providers)for(const period of ['daily','monthly'] as const){
+      const a=p[period],labels='{provider="'+p.id+'",period="'+period+'"}';
+      const remainingRequests=period==='daily'?p.remaining.dailyRequests:p.remaining.monthlyRequests;
+      const remainingUsd=period==='daily'?p.remaining.dailyUsd:p.remaining.monthlyUsd;
+      for(const [name,value] of Object.entries({requests:a.requests,charged_usd:a.chargedUsd,reserved_usd:a.reservedUsd,remaining_requests:remainingRequests,remaining_usd:remainingUsd,pending:a.pending,reported_cost_usd:a.reportedCostUsd,input_tokens:a.inputTokens,output_tokens:a.outputTokens,failed:a.failed,unknown_cost:a.unknown,rate_limited:a.rateLimited,cached_input_tokens:a.cachedInputTokens}))if(value!==null)lines.push('hub_provider_'+name+labels+' '+value);
+    }
+    for(const p of snapshot.providers)lines.push('hub_provider_paused{provider="'+p.id+'"} '+Number(p.policy.paused));
+    const stats=jobs.stats();lines.push('hub_jobs_queued '+stats.queued,'hub_jobs_running '+stats.running,'hub_inference_running '+activeInference,'');
+    return reply.type('text/plain; version=0.0.4').send(lines.join('\n'));
+  });
+  const available=(path:string)=>{try{return statSync(path).isFile();}catch{return false;}};
+  const providers=()=>{
+    const budgets=usage.snapshot().providers;
+    const describe=(id:string,route:'cli'|'api',budgetId:string,configured:boolean)=>{
+      const b=budgets.find(p=>p.id===budgetId)!;
+      const exhausted=b.remaining.dailyRequests===0||b.remaining.monthlyRequests===0||b.remaining.dailyUsd===0||b.remaining.monthlyUsd===0;
+      const status=!usage.healthy?'ledger_unavailable':b.policy.paused?'paused':exhausted?'budget_exhausted':configured?'configured':'missing_configuration';
+      return {id,route,budgetProvider:budgetId,billing:b.policy.billing,status,available:status==='configured'};
+    };
+    return [
+      ...Object.entries(config.cli).filter(([,p])=>p.enabled).map(([id,p])=>describe(id,'cli',p.budgetProvider??id,available(p.executable)&&p.authEnv.every(n=>!!process.env[n]))),
+      ...Object.entries(config.models).filter(([,m])=>m.enabled).map(([id,m])=>describe(id,'api',m.budgetProvider!,!m.apiKeyEnv||!!process.env[m.apiKeyEnv]))
+    ];
+  };
+  app.get('/v1/providers',async()=>({providers:providers(),note:'Configuration and local budget readiness only; no provider auth/credit probes'}));
+  app.get('/health/ready',async(_,reply)=>{
+    const routes=providers(),ready=!closing&&usage.healthy&&routes.some(p=>p.available);
+    return reply.code(ready?200:503).send({status:ready?'ready':'not_ready',providers:routes});
+  });
+  app.post('/v1/jobs',async(req,reply)=>{
+    if(closing||!usage.healthy)throw err(503,'Gateway is shutting down or ledger unavailable');
+    const key=req.headers['idempotency-key'];
+    if(Array.isArray(key))throw err(400,'Invalid Idempotency-Key');
+    const submitted=jobs.submit(take(jobSchema.safeParse(req.body)),key);
+    return reply.code(submitted.replayed?200:202).send(submitted.job);
+  });
   app.get<{Params:{id:string}}>('/v1/jobs/:id',async req=>jobs.get(req.params.id));
   app.delete<{Params:{id:string}}>('/v1/jobs/:id',async req=>jobs.cancel(req.params.id));
   let subscribers=0;
@@ -65,6 +130,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
     res.on('close',cleanup);jobs.events.on(req.params.id,send);send(initial);
   });
   app.post('/v1/chat/completions',async(req,reply)=>{
+    if(closing||!usage.healthy)throw err(503,'Gateway is shutting down or ledger unavailable');
     const body=take(chatSchema.safeParse(req.body));
     const model=Object.hasOwn(config.models,body.model)?config.models[body.model]:undefined;
     if(!model?.enabled)throw err(404,'Inference model not available');
@@ -74,17 +140,30 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
     if(limit>model.maxOutputTokens)throw err(400,'Output token limit exceeds configured maximum');
     const key=model.apiKeyEnv&&process.env[model.apiKeyEnv];
     if(model.apiKeyEnv&&!key)throw err(503,'Upstream credentials not configured');
-    const usageKey='api:'+body.model;
-    if(!usage.reserve(usageKey,model.dailyRequestLimit))throw err(429,'Local daily inference request limit reached');
+    const policy=usage.policy(model.budgetProvider!);
     const upstreamBody:Record<string,unknown>={...body,model:model.upstreamModel};
     delete upstreamBody.max_tokens;delete upstreamBody.max_completion_tokens;upstreamBody[model.tokenField]=limit;
-    const controller=new AbortController();
+    if(body.stream&&model.requestStreamUsage)upstreamBody.stream_options={include_usage:true};
+    const reservationUsd=quote(upstreamBody,limit,model.maxInputBytes,model.pricing,model.reservationUsd,policy.billing==='metered');
+    const reservation=usage.transaction(()=>{
+      const id=usage.reserve({provider:model.budgetProvider!,route:'api:'+body.model,routeDailyLimit:model.dailyRequestLimit,reservationUsd});
+      usage.markRunning(id);return id;
+    });
+    reply.header('x-hub-reservation-id',reservation);
+    const controller=new AbortController();controllers.add(controller);
     const timeout=setTimeout(()=>controller.abort(),configurationTimeout(config));
     let finished=false;
     activeInference++;
     const abort=()=>controller.abort();
     reply.raw.on('close',abort);
-    const finish=(ok:boolean,u?:{inputTokens?:number;outputTokens?:number})=>{if(finished)return;finished=true;activeInference--;clearTimeout(timeout);reply.raw.off('close',abort);usage.finish(usageKey,ok,u);};
+    const finish=(ok:boolean,u?:UsageReport,outcome=ok?'succeeded':'failed')=>{
+      if(finished)return;
+      // Preserve the reservation until a successful durable settlement. Failure to
+      // settle must not release budget capacity or allow more work silently.
+      try{usage.transaction(()=>usage.settle(reservation,{outcome,usage:u,chargeUsd:estimateCost(u,model.pricing),kind:'estimated'}));}
+      catch(e){closing=true;req.log.error({requestId:req.id},'Ledger settlement failed; stop accepting inference');throw e;}
+      finished=true;activeInference--;controllers.delete(controller);clearTimeout(timeout);reply.raw.off('close',abort);
+    };
     try {
       const response=await (opts.fetcher??fetch)(model.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
         method:'POST',headers:{'content-type':'application/json',...(key?{authorization:'Bearer '+key}:{})},body:JSON.stringify(upstreamBody),signal:controller.signal,redirect:'error'
@@ -95,21 +174,29 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
         if(!response.headers.get('content-type')?.includes('text/event-stream')){await response.body.cancel();throw err(502,'Upstream did not return SSE');}
         let bytes=0;
         const source=Readable.fromWeb(response.body);
-        const bounded=new Transform({transform(chunk,_,cb){bytes+=chunk.length;if(bytes>8*1024*1024)cb(new Error('Stream too large'));else cb(null,chunk);}});
+        const counter=new SseUsage();
+        const bounded=new Transform({transform(chunk,_,cb){bytes+=chunk.length;if(bytes>8*1024*1024)cb(new Error('Stream too large'));else{counter.feed(chunk);cb(null,chunk);}}});
+        const stopStream=()=>{source.destroy(new Error('Stream cancelled'));bounded.destroy(new Error('Stream cancelled'));};
+        controller.signal.addEventListener('abort',stopStream,{once:true});
+        const settleStream=(ok:boolean)=>{controller.signal.removeEventListener('abort',stopStream);try{finish(ok,counter.usage);}catch{controller.abort();}};
+
+
         source.on('error',e=>bounded.destroy(e));
-        bounded.on('error',()=>{controller.abort();finish(false);});
-        bounded.on('end',()=>finish(true));
-        reply.raw.once('close',()=>{controller.abort();source.destroy();bounded.destroy();finish(false);});
+        bounded.on('error',()=>{settleStream(false);controller.abort();source.destroy();});
+        bounded.on('end',()=>{counter.end();settleStream(counter.done);});
+        reply.raw.once('close',()=>{controller.abort();source.destroy();bounded.destroy();settleStream(false);});
         return reply.type('text/event-stream').send(source.pipe(bounded));
       }
       const chunks:Buffer[]=[];let bytes=0;
       for await(const chunk of Readable.fromWeb(response.body)){bytes+=chunk.length;if(bytes>8*1024*1024){controller.abort();throw err(502,'Upstream response too large');}chunks.push(Buffer.from(chunk));}
       const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      finish(true,{inputTokens:data.usage?.prompt_tokens,outputTokens:data.usage?.completion_tokens});
+      if(!data||!Array.isArray(data.choices))throw err(502,'Invalid upstream completion');
+      finish(true,parseUsage(data));
       return reply.send(data);
-    }catch(e){finish(false);if(e instanceof HttpError)throw e;throw err(controller.signal.aborted?504:502,controller.signal.aborted?'Upstream request timed out or disconnected':'Upstream inference unavailable');}
+    }catch(e){if(!usage.healthy)throw err(503,'Usage ledger unavailable');finish(false,undefined,e instanceof HttpError&&e.status===429?'upstream_rate_limited':controller.signal.aborted?'interrupted':'failed');if(e instanceof HttpError)throw e;throw err(controller.signal.aborted?504:502,controller.signal.aborted?'Upstream request timed out or disconnected':'Upstream inference unavailable');}
   });
-  app.addHook('preClose',async()=>{jobs.close();});
+  app.addHook('preClose',async()=>{closing=true;for(const c of controllers)c.abort();await jobs.close();});
+  app.addHook('onClose',async()=>{usage.close();});
   return app;
 }
 const configurationTimeout=(config:Config)=>config.inferenceTimeoutSeconds*1000;

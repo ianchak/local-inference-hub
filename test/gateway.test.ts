@@ -8,7 +8,8 @@ import { resolve } from 'node:path';
 
 const token='a'.repeat(40);
 const headers={authorization:'Bearer '+token};
-const fakeConfig=()=>configSchema.parse({workspaces:{game:process.cwd()},cli:{codex:{enabled:true,executable:process.execPath,models:['example'],dailyJobLimit:3},claude:{enabled:true,executable:process.execPath}},models:{local:{enabled:true,baseUrl:'http://127.0.0.1:8080/v1',upstreamModel:'actual-model',maxOutputTokens:50,dailyRequestLimit:2}}});
+const budget={billing:'subscription',dailyRequests:100,monthlyRequests:1000};
+const fakeConfig=()=>configSchema.parse({budgets:{codex:budget,claude:budget,local:{...budget,billing:'local'}},workspaces:{game:process.cwd()},cli:{codex:{enabled:true,executable:process.execPath,models:['example'],dailyJobLimit:3},claude:{enabled:true,executable:process.execPath}},models:{local:{budgetProvider:'local',enabled:true,baseUrl:'http://127.0.0.1:8080/v1',upstreamModel:'actual-model',maxOutputTokens:50,dailyRequestLimit:2}}});
 test('LAN listener requires explicit allowlist and secure transport',()=>{
   assert.throws(()=>configSchema.parse({host:'0.0.0.0'}));
   assert.doesNotThrow(()=>configSchema.parse({host:'0.0.0.0',allowedIps:['192.168.20.2'],allowInsecureLanHttp:true}));
@@ -36,7 +37,7 @@ test('real subprocess adapter: stdin prompt, parse JSONL and no gateway secret i
 });
 test('authentication, model listing, validation and inference routing',async()=>{
   let calls=0;
-  const app=await makeServer(fakeConfig(),{token,logger:false,fetcher:async(url,init)=>{
+  const app=await makeServer(fakeConfig(),{token,databasePath:':memory:',logger:false,fetcher:async(url,init)=>{
     calls++;assert.equal(url,'http://127.0.0.1:8080/v1/chat/completions');
     const req=JSON.parse(String(init?.body));assert.equal(req.model,'actual-model');assert.equal(req.max_tokens,50);
     return Response.json({choices:[{message:{role:'assistant',content:'hi'}}],usage:{prompt_tokens:2,completion_tokens:3}});
@@ -50,12 +51,12 @@ test('authentication, model listing, validation and inference routing',async()=>
     assert.equal((await app.inject({method:'POST',url:'/v1/chat/completions',headers,payload:{...payload,base_url:'http://arbitrary'}})).statusCode,400);
     for(let i=0;i<2;i++)assert.equal((await app.inject({method:'POST',url:'/v1/chat/completions',headers,payload})).statusCode,200);
     assert.equal((await app.inject({method:'POST',url:'/v1/chat/completions',headers,payload})).statusCode,429);
-    assert.equal(calls,2);assert.equal((await app.inject({url:'/v1/usage',headers})).json().counters['api:local'].outputTokens,6);
+    assert.equal(calls,2);assert.equal((await app.inject({url:'/v1/usage',headers})).json().providers.find((x:{id:string})=>x.id==='local').daily.outputTokens,6);
   } finally {await app.close();}
 });
 test('jobs serialize per provider and workspace, cancel, reject unsafe modes and expose results',async()=>{
   let running=0,peak=0;
-  const app=await makeServer(fakeConfig(),{token,logger:false,runner:async(req,_,__,signal)=>{
+  const app=await makeServer(fakeConfig(),{token,databasePath:':memory:',logger:false,runner:async(req,_,__,signal)=>{
     running++;peak=Math.max(peak,running);
     try{await sleep(50,undefined,{signal});return {text:req.task};}finally{running--;}
   }});
@@ -76,7 +77,7 @@ test('jobs serialize per provider and workspace, cancel, reject unsafe modes and
   }finally{await app.close();}
 });
 test('streaming inference forwards SSE',async()=>{
-  const app=await makeServer(fakeConfig(),{token,logger:false,fetcher:async()=>new Response('data: {"choices":[]}\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})});
+  const app=await makeServer(fakeConfig(),{token,databasePath:':memory:',logger:false,fetcher:async()=>new Response('data: {"choices":[]}\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})});
   try{const response=await app.inject({method:'POST',url:'/v1/chat/completions',headers,payload:{model:'local',stream:true,messages:[{role:'user',content:'hi'}]}});
     assert.equal(response.statusCode,200);assert(response.body.includes('[DONE]'));
   }finally{await app.close();}

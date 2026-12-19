@@ -24,3 +24,11 @@ Do not replay timed-out or write jobs automatically: code may already have chang
 The actual studio agent skill and durable job mapping remain on your orchestration server. This repository implements the gateway API, not a full Hermes deployment.
 
 Reference: [Hermes provider configuration](https://hermesagent.com/docs/user-guide/configuration).
+
+## Budget-aware routing and retries
+
+Use GET /v1/providers and GET /v1/budgets before selecting a route. HTTP 429 with `error.type: "budget_exceeded"` means the gateway rejected admission, not that vendor quota necessarily ran out. Other 429 responses may reflect upstream throttling or local concurrency. Treat 503 as unavailable; avoid infinite retry loops. A request dispatched upstream and then failing can still consume budget.
+
+Set `Idempotency-Key` to a stable operation ID for each job (required for write jobs); re-use exactly the same payload on transport retry. An identical retained job returns HTTP 200 without another dispatch. A conflicting request returns 409. Poll persisted results; interrupted jobs require operator review, not automatic replay. Job IDs survive worker restarts until configured retention removes them.
+
+Integrate GET /v1/usage/history and /metrics into the dashboard. Use an operator-only separate backend credential for PUT /v1/budgets/:id and reconciliation; never give that credential to Hermes agents or the browser UI. Independent direct provider calls from Hermes are not counted by this gateway, so budget those separately.

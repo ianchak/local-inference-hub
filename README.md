@@ -1,33 +1,37 @@
 # Local Inference Hub
 
-Private, self-hosted AI gateway for a trusted LAN. Run it on a Windows worker and call it from an Ubuntu orchestration server (for example Hermes Agent). It separates real OpenAI-compatible inference from delegation to official local agent CLIs. No scraping, OAuth token extraction, or unofficial provider protocol is used.
+Private, single-operator AI gateway for a trusted LAN. Run it on a Windows worker and connect from an Ubuntu orchestration server (for example Hermes Agent). Separates true OpenAI-compatible inference from delegation to official local agent CLIs. No scraping, OAuth token extraction, or unofficial provider protocols.
 
-**Status:** v0.1.0 MVP. CLI adapters use documented non-interactive interfaces and native, shell-free subprocesses. Automated tests use mock providers and CLI fixtures, not a live subscription. Run the Windows smoke test before relying on either provider.
+**Version 0.2.0 — production-hardening release candidate.** Durable SQLite state, transactional provider budgets, usage telemetry, and recovery safeguards are implemented and covered by automated tests using mock upstreams and real fixture subprocesses. Installation and live CLI/provider compatibility on the actual Windows worker remain acceptance requirements.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
   H[Ubuntu / Hermes] -->|Authenticated HTTPS| G[Local Inference Hub]
-  G --> Q[Bounded job queue]
+  G --> B[SQLite: budget reservations, usage, job state]
+  B --> Q[Bounded job queue]
   Q --> C[Codex CLI]
   Q --> A[Claude Code CLI]
-  G --> I[Allowlisted inference router]
+  B --> I[Allowlisted inference router]
   I --> L[Local llama.cpp]
   I --> P[OpenAI-compatible APIs]
+  D[Studio dashboard / Prometheus] -->|Authenticated HTTPS| G
 ```
 
-- TypeScript, Fastify, Zod, Node.js 24+
-- OpenAI-compatible model listing and chat completions, including SSE streaming and pass-through tool schemas
-- Asynchronous CLI jobs, polling, status SSE, cancellation, timeout, bounded output
-- One running job per CLI provider; no simultaneous jobs against the same physical workspace
-- Explicit provider/model/project allowlists, bearer auth, optional TLS, source IP allowlist, concurrency and request limits
-- Process-local usage accounting with upstream-reported tokens/cost where available
-- No automatic retries or paid fallback, no credential forwarding to clients
+- Node.js 24+, TypeScript, Fastify, Zod, built-in SQLite.
+- OpenAI-compatible model listing, chat completions, SSE streaming, pass-through function tool schemas.
+- Queued CLI jobs, polling/status SSE, cancellation, separate queue/run deadlines, bounded output, idempotency keys.
+- Durable job metadata/results (not raw submitted prompts); one running job per CLI and physical workspace; no crash replay.
+- Atomic provider-wide daily/monthly request and metered-dollar reservations, per-route daily ceilings.
+- Persistent provider/model usage and conservative settlement when upstream usage is missing; admin-only budget adjustment and verified-charge reconciliation.
+- Source IP allowlist, bearer auth, optional TLS (required by default on LAN), separate admin token, explicit provider/model/project allowlists.
+- Authenticated metrics, history, budget audit, liveness/readiness, verified SQLite backup script.
+- No automatic retries or paid fallback, no credential forwarding to clients.
 
 ## Quick start (Windows)
 
-Prerequisites: Node.js 24+, Git, official Codex and/or Claude Code installed. Prefer a dedicated, non-admin Windows worker account. Sign in with the official CLI under that account, or configure a supported API key. Both CLIs must work independently before enabling them here.
+Prerequisites: Node.js 24+, Git, official Codex and/or Claude Code installed. Prefer a dedicated, non-admin Windows worker account or VM. Sign in with each official CLI under that identity and test it separately.
 
 ```powershell
 git clone https://github.com/ianchak/local-inference-hub.git
@@ -38,12 +42,15 @@ Copy-Item .env.example .env
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Put the generated token in `.env` and your client secret store. Edit `gateway.config.json`:
+Generate a different random secret for `GATEWAY_ADMIN_TOKEN` if you want to enable budget administration from your studio dashboard. Store both in your local secret store or private .env. An omitted admin token disables administration. Never send the admin token to Hermes agents. Worker/admin tokens cannot be passed as CLI or upstream credentials.
+
+Edit `gateway.config.json`:
 
 1. Set an existing, dedicated workspace directory for `sandbox`.
-2. Set absolute paths to actual native CLI executables. Use `Get-Command codex,claude -All` to inspect installed commands. The gateway deliberately rejects .cmd/.bat/.ps1 wrappers. If the official installation supplies a JS entry point, set the executable to Node's absolute path and `prefixArgs` to a list containing the absolute JS entry path. Never point it at a shell.
-3. Enable one CLI or one model. Model overrides are optional; leave `models: []` to use the CLI's own default. Set an inference alias's `upstreamModel` to an actual supported upstream ID.
-4. Leave the host on loopback until local testing passes.
+2. Set absolute paths to actual native CLI executables. Use `Get-Command codex,claude -All` to inspect installed commands. The gateway rejects .cmd/.bat/.ps1 wrappers. If the official installation supplies a JS entry point, set the executable to Node's absolute path and `prefixArgs` to the absolute JS entry path. Never point it at a shell.
+3. Enable one CLI or one model. Model overrides must be explicitly allowlisted; leave `models: []` for the CLI's default. Every enabled route maps to a configured provider budget.
+4. For paid API providers, confirm its current tariff, configure accurate full input/output prices, set an explicit budget and a conservative reservation floor. Example metered budgets are **zero** and routes disabled until deliberately enabled.
+5. Keep the host on loopback until local testing passes. Read [Windows deployment](docs/windows.md) before exposing it over the LAN.
 
 ```powershell
 npm run check
@@ -51,22 +58,33 @@ npm test
 npm start
 ```
 
-Read [Windows deployment](docs/windows.md) before exposing the service to your LAN. For mock-independent testing, set GATEWAY_TOKEN in the client PowerShell process and run `scripts/smoke-test.ps1`. Never put credentials into command history or Git.
+Run `scripts/smoke-test.ps1` with the worker bearer token set in your client environment, once per enabled CLI. This makes a real provider request. Check actual billing and returned results before automation.
 
 ## API
 
-All endpoints require `Authorization: Bearer <gateway-token>`.
+All endpoints require the worker or admin bearer token unless marked admin-only.
 
 | Method and path | Description |
 |---|---|
-| GET /health | Gateway liveness, enabled CLI providers, queue counts (not an auth/credit probe) |
-| GET /v1/models | Configured, enabled inference aliases (not CLI agents) |
-| POST /v1/chat/completions | Forward a validated request to an allowlisted OpenAI-compatible upstream |
-| POST /v1/jobs | Submit a CLI task; HTTP 202 |
-| GET /v1/jobs/:id | Poll status/result |
+| GET /health | Gateway liveness, ledger health and queue counts |
+| GET /health/ready | At least one configured route with local budget remaining; no live auth probe |
+| GET /v1/providers | Configured route/budget status |
+| GET /v1/models | Enabled inference aliases (not CLI agents) |
+| POST /v1/chat/completions | Validated request to a configured upstream; reservation ID response header |
+| POST /v1/jobs | Submit job, HTTP 202; reused idempotency key returns 200 |
+| GET /v1/jobs/:id | Poll persisted status/result |
 | GET /v1/jobs/:id/events | Status snapshots and heartbeats as SSE |
-| DELETE /v1/jobs/:id | Cancel a queued/running job |
-| GET /v1/usage | Local UTC-day counters and reported usage |
+| DELETE /v1/jobs/:id | Request cancellation |
+| GET /v1/usage | Current UTC day/month provider and route usage, remaining budget |
+| GET /v1/usage/history | Last 31 UTC days by provider |
+| GET /v1/budgets | Provider policies and budget balances |
+| PUT /v1/budgets/:id | Admin: replace limits and pause status for an existing provider |
+| GET /v1/budgets/audit | Admin: last 100 budget changes and reconciliations |
+| GET /v1/usage/transactions | Admin: recent ledger entries, optional provider filter and limit up to 200 |
+| POST /v1/usage/transactions/:id/reconcile | Admin: replace a settled metered estimate with a verified amount |
+| GET /metrics | Authenticated Prometheus-format metrics |
+
+Detailed configuration, billing semantics, and monitoring examples: [Usage and budgets](docs/budgets.md).
 
 ### Delegate a task
 
@@ -91,7 +109,9 @@ Use a configured project alias rather than a path. Optional `model` must be expl
 }
 ```
 
-Poll the job ID until `succeeded`, `failed`, `cancelled` or `timed_out`. A successful job contains `result.text` and may include `result.usage`. Events report status snapshots, not the full CLI transcript or live token deltas. Running cancellation is asynchronous; poll for its final state. The CLI starts a new session per job. Claude runs in restricted, bare, no-built-in-tool mode (answer generation only); Codex defaults to read-only and optional, explicitly enabled workspace-write. The latter is for trusted isolated worktrees, not personal directories.
+Poll until `succeeded`, `failed`, `cancelled`, `timed_out` or `interrupted`. Success contains `result.text` and may include `result.usage`. Running cancellation is asynchronous. Status SSE is not a full transcript. Use an `Idempotency-Key` tied to the studio task; mandatory by default for write jobs. Identical requests with the same retained key return the previous job; conflicting inputs return 409. Never automatically replay interrupted jobs.
+
+Claude uses restricted bare mode, one turn and no built-in tools (answer generation only); optional estimated per-run spend cap for explicitly metered Claude. Codex defaults to read-only, with an opt-in workspace-write mode for trusted dedicated worktrees.
 
 ### Direct inference example (Ubuntu)
 
@@ -102,22 +122,25 @@ curl -fsS "$GATEWAY_URL/v1/chat/completions" \
   -d '{"model":"local-llm","messages":[{"role":"user","content":"Summarize the task"}],"max_tokens":500}'
 ```
 
-Use `stream: true` to request SSE from an upstream that supports it; standard tool definitions and tool choices can be forwarded. The server does not emulate unsupported provider features. For OpenAI API models requiring another API schema, use the direct native provider in Hermes.
+Use `stream: true` for SSE. The gateway asks compatible upstreams to include usage in final stream chunks. Metered routes allow text messages and function tools only; they reject media and unsupported hosted tools to avoid unmetered modality/tool charges. Model feature compatibility depends on upstream. Native API schemas not compatible with chat completions can be called separately through Hermes, but those requests are outside this ledger's enforcement.
 
-## Usage and authentication
+## Production deployment and upgrade
 
-- CLI jobs call installed binaries with the worker's supported login; CLI/model behavior and subscription eligibility depend on vendor policies and the installed versions.
-- API inference is billed according to the actual upstream API key. Included subscription-linked API credits may be used through eligible linked API organizations; a normal subscription login is not an API key.
-- To use an API key with a CLI, set its documented environment variable in the worker's secret store and explicitly add that variable name to the CLI entry's `authEnv`. Do not pass keys in prompts.
-- Keep this single-user, private, policy-compliant. Do not expose subscription-backed access to other users or seek to evade usage limits. Prefer official API keys for general automated inference.
-- Daily request/job limits are local process counters and reset at UTC midnight **or when the process restarts**. Reported cost is telemetry, not necessarily billed cost. Streaming token usage is not measured by this MVP. Configure actual provider billing caps independently.
+- [Windows deployment and recovery](docs/windows.md)
+- [Hermes integration](docs/hermes.md)
+- [Usage monitoring and budget operations](docs/budgets.md)
+- [Security review and acceptance checklist](docs/production-review.md)
 
-## Security and limitations
+State is stored in `data/gateway.sqlite` by default, with WAL and full synchronous durability; one gateway process per database. Keep the DB on local storage and back it up with `npm run backup`. Job results can contain confidential material. Do not copy a live DB file without its WAL or expose backups to other users.
 
-This is a trusted-LAN single-tenant service, not a multi-tenant production gateway. Anyone with the bearer token can submit allowed jobs and inspect retained outputs. Never expose it to the internet; restrict access to the studio host and use TLS. Local prompts, workspace files, and output can contain private material; avoid logging or storing secrets there.
+Existing 0.1 deployments must merge `budgets`, `budgetProvider` and pricing settings from the new example before enabling routes. Previous usage/job state was in memory and cannot be reconstructed. Configure limits before serving traffic. Runtime admin overrides persist and take precedence over config defaults; the billing class of an existing budget ID cannot change while its ledger history remains.
 
-CLI read-only/tool constraints are not an OS security boundary. Codex can read files in its accessible environment and may execute sandboxed commands; trusted projects can contain code or instructions. Use a disposable worker account or VM with minimal accessible files, no personal documents, and controlled network access. Environment filtering reduces accidental leakage but cannot hide secrets in files accessible to the same OS identity. Keep workspaces trusted, dedicated and allowlisted. Do not enable write mode on personal or production repos.
+## Security and cost limitations
 
-Queue, job results and counters are in memory, bounded and lost on restart; there is no durable job database, exactly-once execution, per-agent ACL, hard dollar accounting, or session resume. A crash or interrupted cancellation does not guarantee rollback or containment of external side effects. Monitor actual process termination and billing.
+This is a trusted-LAN single-tenant service, **not an internet-facing or multi-tenant production gateway**. Any worker bearer token holder can use allowed routes and inspect retained results. Use TLS, source IP scopes, OS isolation, access-controlled workspaces and provider-side controls. CLI sandbox modes and child environment filtering are not OS security boundaries: files readable by the worker identity may be accessible to its CLI agents. Never keep personal or unrelated secrets under that account.
 
-See [Hermes integration](docs/hermes.md) and [Windows deployment](docs/windows.md).
+Gateway dollar limits are strict **admission limits based on local estimated/reserved costs**, not a guarantee of billed spend. Cloud prices, tokenization, provider-side fees, CLI budget check granularity and other clients can differ. Use official provider billing controls or prepaid limits and verify invoices. Subscription vendors do not expose a reliable remaining allowance through these CLIs; subscription routes use request budgets and report available token/nominal-cost telemetry, not actual subscription credits or billing. Disable automatic paid overage on subscription accounts. Do not expose subscription-backed access to other users or evade provider limits.
+
+A crash may leave an external process or workspace effect. Interrupted running CLI providers are automatically paused on startup: verify no orphaned agent remains and inspect the worktree before unpausing. An interrupted or failed metered request retains its reservation unless a higher known estimate exists or an authorized operator reconciles verified cost.
+
+Job results and idempotency keys are bounded by count/age; expired keys cannot deduplicate later submissions. Ledger retention defaults to 365 days; time periods are UTC admission dates, not provider invoice cycles. No exactly-once execution, per-agent ACL, automatic vendor billing reconciliation, or subscription quota introspection.
