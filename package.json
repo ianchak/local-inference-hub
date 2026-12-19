@@ -1,7 +1,6 @@
 {
   "name": "local-inference-hub",
-  "version": "0.3.1",
-  "private": true,
+  "version": "0.4.0",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -15,13 +14,14 @@
     "build:dashboard": "vite build --config dashboard/vite.config.ts",
     "build": "npm run check && npm run build:dashboard",
     "start:dashboard": "node --env-file-if-exists=.env.dashboard src/dashboard-main.ts",
-    "test:browser": "playwright test test/dashboard.browser.spec.ts --workers=1"
+    "test:browser": "playwright test test/dashboard.browser.spec.ts --workers=1",
+    "build:runtime": "node -e \"require('node:fs').rmSync('dist/runtime',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "build:package": "npm run check && npm run build:runtime && npm run build:dashboard",
+    "prepack": "npm run build:package",
+    "test:package": "node test/package-smoke.mjs"
   },
   "dependencies": {
     "fastify": "^5.6.0",
-    "lucide-react": "^1.94.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "zod": "^4.1.0"
   },
   "devDependencies": {
@@ -31,7 +31,53 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "~5.9.3",
-    "vite": "^8.4.4"
+    "vite": "^8.4.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "lucide-react": "^1.94.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "description": "Self-hosted AI inference gateway and agent job queue with provider budgets, usage monitoring and a web dashboard.",
+  "homepage": "https://github.com/ianchak/local-inference-hub#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ianchak/local-inference-hub.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ianchak/local-inference-hub/issues"
+  },
+  "keywords": [
+    "ai-gateway",
+    "llm",
+    "inference",
+    "codex-cli",
+    "claude-code",
+    "self-hosted",
+    "ai-agents",
+    "openai-compatible",
+    "budget-management",
+    "homelab"
+  ],
+  "bin": {
+    "local-inference-hub": "bin/local-inference-hub.js"
+  },
+  "files": [
+    "bin/local-inference-hub.js",
+    "dist/runtime/",
+    "dist/dashboard/",
+    "docs/",
+    "gateway.config.example.json",
+    ".env.example",
+    ".env.dashboard.example",
+    "scripts/configure-firewall.ps1",
+    "scripts/smoke-test.ps1",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
+    "SECURITY.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
 }

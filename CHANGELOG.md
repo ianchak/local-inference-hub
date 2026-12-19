@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Public npm-ready CLI package with precompiled gateway and dashboard, safe initialization, start/dashboard commands and verified SQLite backups.
+- Installed-tarball smoke tests on Windows and Ubuntu, with no paid provider calls or development dependencies.
+- Opt-in, provenance-enabled npm release workflow using trusted publishing; no persistent npm credentials in GitHub Actions.
+
 ## 0.3.1
 
 - Cancel queued jobs immediately when their provider is paused, including when a running job holds the execution lock.

@@ -65,9 +65,11 @@ export function makeDashboard(input:DashboardSettings,opts:{fetcher?:typeof fetc
   return app;
 }
 
-if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+export async function startDashboard(assets?:string){
   const secret=(name:string)=>process.env[name+'_FILE']?readFileSync(process.env[name+'_FILE']!,'utf8').trim():process.env[name]??'';
-  const app=makeDashboard({hubUrl:process.env.HUB_URL??'',origin:process.env.DASHBOARD_ORIGIN??'http://localhost:8788',password:secret('DASHBOARD_PASSWORD'),token:secret('DASHBOARD_HUB_TOKEN'),sessionMinutes:Number(process.env.DASHBOARD_SESSION_MINUTES??480)});
+  const app=makeDashboard({hubUrl:process.env.HUB_URL??'',origin:process.env.DASHBOARD_ORIGIN??'http://localhost:8788',password:secret('DASHBOARD_PASSWORD'),token:secret('DASHBOARD_HUB_TOKEN'),sessionMinutes:Number(process.env.DASHBOARD_SESSION_MINUTES??480)},{assets});
   for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>{void app.close().then(()=>process.exit(0)).catch(()=>process.exit(1));});
   await app.listen({host:process.env.DASHBOARD_HOST??'127.0.0.1',port:Number(process.env.DASHBOARD_PORT??8788)});
 }
+
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)await startDashboard();

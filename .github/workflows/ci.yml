@@ -20,6 +20,14 @@ jobs:
       - run: npm run check
       - run: npm run build:dashboard
       - run: npm test
+      - name: Test public npm tarball
+        run: npm run test:package -- ./local-inference-hub.tgz
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: npm-package
+          path: local-inference-hub.tgz
+          if-no-files-found: error
       - run: npm audit --omit=dev --audit-level=high
 
   docker-dashboard:
