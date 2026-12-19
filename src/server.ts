@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
 import { z } from 'zod';
-import { type Config, jobSchema, budgetLimits, budgetPolicy } from './config.ts';
+import { type Config, type BudgetPolicy, jobSchema, budgetLimits, budgetPolicy } from './config.ts';
 import { type Runner } from './cli.ts';
 import { Jobs } from './jobs.ts';
 import { HttpError } from './errors.ts';
@@ -77,12 +77,18 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   });
   app.get('/v1/budgets/audit',async req=>{if(!isAdmin(req.headers.authorization))throw err(403,'Admin token required');return usage.audit();});
   app.get('/v1/budgets',async()=>({providers:usage.snapshot().providers}));
+  const updateBudget=(id:string,limits:Omit<BudgetPolicy,'billing'>)=>{
+    if(!usage.healthy||closing)throw err(503,'Usage ledger unavailable or gateway closing');
+    const next=usage.updatePolicy(id,limits);
+    if(next.paused)jobs.cancelQueuedForProvider(id);
+    return next;
+  };
   app.put<{Params:{id:string}}>('/v1/budgets/:id',async(req)=>{
     if(!isAdmin(req.headers.authorization))throw err(403,'Admin token required');
     const previous=usage.policy(req.params.id);
     const limits=take(budgetLimits.extend({paused:z.boolean()}).safeParse(req.body));
     take(budgetPolicy.safeParse({...limits,billing:previous.billing}));
-    return usage.updatePolicy(req.params.id,limits);
+    return updateBudget(req.params.id,limits);
   });
   app.get('/metrics',async(_,reply)=>{
     const snapshot=usage.snapshot(),lines=['# TYPE hub_provider_requests gauge','# TYPE hub_provider_charged_usd gauge','# TYPE hub_provider_reserved_usd gauge','# TYPE hub_provider_remaining_requests gauge','# TYPE hub_provider_remaining_usd gauge','# TYPE hub_provider_pending gauge','# TYPE hub_provider_reported_cost_usd gauge','# TYPE hub_provider_input_tokens gauge','# TYPE hub_provider_output_tokens gauge','# TYPE hub_provider_failed gauge','# TYPE hub_provider_unknown_cost gauge','# TYPE hub_provider_rate_limited gauge','# TYPE hub_provider_cached_input_tokens gauge','# TYPE hub_provider_paused gauge'];
@@ -98,15 +104,18 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   });
   const available=(path:string)=>{try{return statSync(path).isFile();}catch{return false;}};
   const providers=(budgets=usage.snapshot().providers)=>{
-    const describe=(id:string,route:'cli'|'api',budgetId:string,configured:boolean)=>{
+    const describe=(id:string,route:'cli'|'api',budgetId:string,configured:boolean,routeLimit:number,reserveFloor:number)=>{
       const b=budgets.find(p=>p.id===budgetId)!;
-      const exhausted=b.remaining.dailyRequests===0||b.remaining.monthlyRequests===0||b.remaining.dailyUsd===0||b.remaining.monthlyUsd===0;
+      const routeRemaining=Math.max(0,routeLimit-usage.routeRequestsToday(route+':'+id));
+      const minReserve=b.policy.billing==='metered'?Math.max(0.000001,Math.ceil(reserveFloor*1_000_000-1e-8)/1_000_000):0;
+      const exhausted=b.remaining.dailyRequests===0||b.remaining.monthlyRequests===0||routeRemaining===0||
+        (b.policy.billing==='metered'&&((b.remaining.dailyUsd!==null&&b.remaining.dailyUsd<minReserve)||(b.remaining.monthlyUsd!==null&&b.remaining.monthlyUsd<minReserve)||usage.hasUnsettledPriorDay(budgetId)));
       const status=!usage.healthy?'ledger_unavailable':b.policy.paused?'paused':exhausted?'budget_exhausted':configured?'configured':'missing_configuration';
-      return {id,route,budgetProvider:budgetId,billing:b.policy.billing,status,available:status==='configured'};
+      return {id,route,budgetProvider:budgetId,billing:b.policy.billing,status,routeDailyRequestsRemaining:routeRemaining,available:status==='configured'};
     };
     return [
-      ...Object.entries(config.cli).filter(([,p])=>p.enabled).map(([id,p])=>describe(id,'cli',p.budgetProvider??id,available(p.executable)&&p.authEnv.every(n=>!!process.env[n]))),
-      ...Object.entries(config.models).filter(([,m])=>m.enabled).map(([id,m])=>describe(id,'api',m.budgetProvider!,!m.apiKeyEnv||!!process.env[m.apiKeyEnv]))
+      ...Object.entries(config.cli).filter(([,p])=>p.enabled).map(([id,p])=>describe(id,'cli',p.budgetProvider??id,available(p.executable)&&p.authEnv.every(n=>!!process.env[n]),p.dailyJobLimit,p.reservationUsd??0)),
+      ...Object.entries(config.models).filter(([,m])=>m.enabled).map(([id,m])=>describe(id,'api',m.budgetProvider!,!m.apiKeyEnv||!!process.env[m.apiKeyEnv],m.dailyRequestLimit,m.reservationUsd))
     ];
   };
   app.get('/v1/providers',async()=>({providers:providers(),note:'Configuration and local budget readiness only; no provider auth/credit probes'}));
@@ -176,12 +185,13 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
       // settle must not release budget capacity or allow more work silently.
       try{usage.transaction(()=>usage.settle(reservation,{outcome,usage:u,chargeUsd:estimateCost(u,model.pricing),kind:'estimated'}));}
       catch(e){closing=true;req.log.error({requestId:req.id},'Ledger settlement failed; stop accepting inference');throw e;}
-      finished=true;activeInference--;controllers.delete(controller);clearTimeout(timeout);reply.raw.off('close',abort);
+      finally{finished=true;activeInference--;controllers.delete(controller);clearTimeout(timeout);reply.raw.off('close',abort);}
     };
     try {
       const response=await (opts.fetcher??fetch)(model.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
         method:'POST',headers:{'content-type':'application/json',...(key?{authorization:'Bearer '+key}:{})},body:JSON.stringify(upstreamBody),signal:controller.signal,redirect:'error'
       });
+      controller.signal.throwIfAborted();
       if(!response.ok){await response.body?.cancel();throw err(response.status===429?429:502,'Upstream inference failed (HTTP '+response.status+')');}
       if(!response.body)throw err(502,'Upstream returned no response');
       if(body.stream){
@@ -204,7 +214,8 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
       const chunks:Buffer[]=[];let bytes=0;
       for await(const chunk of Readable.fromWeb(response.body)){bytes+=chunk.length;if(bytes>8*1024*1024){controller.abort();throw err(502,'Upstream response too large');}chunks.push(Buffer.from(chunk));}
       const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if(!data||!Array.isArray(data.choices))throw err(502,'Invalid upstream completion');
+      controller.signal.throwIfAborted();
+      if(!data||data.error||!Array.isArray(data.choices)||data.choices.length===0||data.choices.some((choice:unknown)=>!choice||typeof choice!=='object'||!('message' in choice)||!choice.message||typeof choice.message!=='object'||Array.isArray(choice.message)))throw err(502,'Invalid upstream completion');
       finish(true,parseUsage(data));
       return reply.send(data);
     }catch(e){if(!usage.healthy)throw err(503,'Usage ledger unavailable');finish(false,undefined,e instanceof HttpError&&e.status===429?'upstream_rate_limited':controller.signal.aborted?'interrupted':'failed');if(e instanceof HttpError)throw e;throw err(controller.signal.aborted?504:502,controller.signal.aborted?'Upstream request timed out or disconnected':'Upstream inference unavailable');}
@@ -218,7 +229,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
     const current=budgetPolicy.parse(usage.policy(req.params.id));
     if(JSON.stringify(body.expected)!==JSON.stringify(current))throw err(409,'Budget changed in another session. Reload the latest settings before editing.');
     take(budgetPolicy.safeParse({...body.limits,billing:current.billing}));
-    return usage.updatePolicy(req.params.id,body.limits);
+    return updateBudget(req.params.id,body.limits);
   });
   app.addHook('preClose',async()=>{closing=true;for(const c of controllers)c.abort();await jobs.close();});
   app.addHook('onClose',async()=>{usage.close();});

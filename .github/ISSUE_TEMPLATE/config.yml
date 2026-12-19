@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security reporting guidance
+    url: https://github.com/ianchak/local-inference-hub/blob/main/SECURITY.md
+    about: Do not submit a public issue with details of a security vulnerability.

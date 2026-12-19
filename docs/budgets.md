@@ -135,4 +135,4 @@ Reconciliation works only on settled metered rows, is audited, and changes the c
 
 ## Dashboard
 
-The [Docker dashboard](dashboard.md) displays the same durable usage and remaining balances, and edits existing budget limits through a separately scoped token. Changes are checked for concurrent updates and recorded in the existing audit ledger. Lowering limits affects new admissions. Pausing also prevents queued CLI jobs from dispatching; running work may finish.
+The [Docker dashboard](dashboard.md) displays the same durable usage and remaining balances, and edits existing budget limits through a separately scoped token. Changes are checked for concurrent updates and recorded in the existing audit ledger. Lowering limits affects new admissions. Pausing immediately cancels queued CLI jobs using that budget provider and blocks new admissions; running work may finish.

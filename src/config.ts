@@ -19,7 +19,7 @@ export const budgetPolicy=budgetLimits.extend({billing:z.enum(['subscription','m
 export type BudgetPolicy=z.infer<typeof budgetPolicy>;
 export const pricingSchema=z.object({inputUsdPerMillion:money,outputUsdPerMillion:money}).strict();
 const envName = z.string().regex(/^[A-Z_][A-Z0-9_]*$/i);
-const safeId = z.string().regex(/^[a-zA-Z0-9._-]{1,80}$/);
+const safeId = z.string().regex(/^[a-zA-Z0-9._-]{1,80}$/).refine(id=>id!=='.'&&id!=='..','Path-reserved identifiers are not allowed');
 const absolute = z.string().refine(isAbsolute, 'Use an absolute local path');
 const cli = z.object({
   enabled: z.boolean().default(false),

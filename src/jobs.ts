@@ -53,7 +53,7 @@ export class Jobs {
       this.usage.insertJob(j.id,this.view(j),key?hash:null,key??null);
     });
     this.items.set(j.id,j);
-    j.queueTimer=setTimeout(()=>{if(j.status==='queued'){this.finish(j,'timed_out',undefined,'Queue wait deadline exceeded');this.pump();}},this.config.maxQueueWaitSeconds*1000);
+    j.queueTimer=setTimeout(()=>{if(j.status==='queued'){try{this.finish(j,'timed_out',undefined,'Queue wait deadline exceeded');this.pump();}catch{this.quarantine();}}},this.config.maxQueueWaitSeconds*1000);
     j.queueTimer.unref();
     queueMicrotask(()=>this.pump()); return {replayed:false,job:this.view(j)};
   }
@@ -63,22 +63,33 @@ export class Jobs {
     else if(job.status==='running'){job.cancellation??='cancelled';job.controller?.abort();}
     return this.view(job);
   }
+  cancelQueuedForProvider(budgetProvider:string){
+    // Cancel even when a running job holds the provider/workspace lock.
+    // A rapid resume must never resurrect work that was queued at pause time.
+    for(const j of this.items.values()){
+      const provider=this.config.cli[j.request.provider]!;
+      if(j.status==='queued'&&(provider.budgetProvider??j.request.provider)===budgetProvider)this.finish(j,'cancelled',undefined,'Provider paused');
+    }
+    this.pump();
+  }
   private finish(j:Job,status:Status,result?:Result,error?:string,failedUsage?:Result['usage']) {
     clearTimeout(j.queueTimer);
     const provider=this.config.cli[j.request.provider]!,policy=this.usage.policy(provider.budgetProvider??j.request.provider);
     const report=result?.usage??failedUsage;
-    j.status=status;j.result=result;j.error=error;j.finishedAt=new Date().toISOString();
+    const terminal={...j,status,result,error,finishedAt:new Date().toISOString()};
     this.usage.transaction(()=>{
       this.usage.settle(j.id,{outcome:status,usage:report,chargeUsd:policy.billing==='metered'?report?.costUsd:undefined,kind:'reported'});
-      this.usage.saveJob(j.id,this.view(j));
+      this.usage.saveJob(j.id,this.view(terminal));
     });
+    Object.assign(j,terminal);
     this.items.delete(j.id);
     this.emit(j);
   }
   private workspaceKey(cwd:string){return process.platform==='win32'?cwd.toLowerCase():cwd;}
+  private quarantine(){this.closing=true;this.usage.healthy=false;process.exitCode=1;}
   private pump() {
     if(this.closing||!this.usage.healthy)return;
-    for(const j of this.items.values()){
+    try{for(const j of this.items.values()){
       if(j.status!=='queued'||this.active.has(j.request.provider)||this.workspaces.has(this.workspaceKey(j.cwd)))continue;
       // Pausing prevents previously admitted but not started work from firing.
       const provider=this.config.cli[j.request.provider]!;
@@ -90,18 +101,22 @@ export class Jobs {
       this.emit(j);
       const run=this.run(j);
       this.executing.add(run);
-      void run.then(()=>this.executing.delete(run),()=>{this.executing.delete(run);this.closing=true;process.exitCode=1;});
-    }
+      void run.then(()=>this.executing.delete(run),()=>{this.executing.delete(run);this.quarantine();});
+    }}catch{this.quarantine();}
   }
   private async run(j:Job) {
     const timeout=setTimeout(()=>{if(!j.cancellation){j.cancellation='timed_out';j.controller?.abort();}},1000*(j.request.timeout??this.config.maxJobSeconds));
     try{
-      const result=await this.runner(j.request,this.config.cli[j.request.provider]!,j.cwd,j.controller!.signal);
-      if(Buffer.byteLength(result.text)>512*1024)throw new CliFailure('Final answer exceeds retained result limit',result.usage);
+      let result:Result;
+      try{
+        result=await this.runner(j.request,this.config.cli[j.request.provider]!,j.cwd,j.controller!.signal);
+        if(Buffer.byteLength(result.text)>512*1024)throw new CliFailure('Final answer exceeds retained result limit',result.usage);
+      }catch(error){
+        this.finish(j,j.cancellation??'failed',undefined,j.cancellation?undefined:error instanceof CliFailure?error.message:'CLI execution failed',error instanceof CliFailure?error.usage:undefined);return;
+      }
       if(j.cancellation)this.finish(j,j.cancellation,undefined,undefined,result.usage);else this.finish(j,'succeeded',result);
-    }catch(error){this.finish(j,j.cancellation??'failed',undefined,j.cancellation?undefined:error instanceof CliFailure?error.message:'CLI execution failed',error instanceof CliFailure?error.usage:undefined);}
-    finally{clearTimeout(timeout);this.active.delete(j.request.provider);this.workspaces.delete(this.workspaceKey(j.cwd));this.pump();}
+    }finally{clearTimeout(timeout);this.active.delete(j.request.provider);this.workspaces.delete(this.workspaceKey(j.cwd));this.pump();}
   }
   stats(){return {queued:[...this.items.values()].filter(j=>j.status==='queued').length,running:this.active.size};}
-  async close(){this.closing=true;for(const j of this.items.values())this.cancel(j.id);await Promise.allSettled([...this.executing]);}
+  async close(){this.closing=true;for(const j of this.items.values()){clearTimeout(j.queueTimer);if(j.status==='running'){j.cancellation??='cancelled';j.controller?.abort();}else if(this.usage.healthy){try{this.cancel(j.id);}catch{this.quarantine();}}}await Promise.allSettled([...this.executing]);}
 }

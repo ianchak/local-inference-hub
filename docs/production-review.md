@@ -33,3 +33,8 @@ Once the above is passed, release the worker into trusted LAN operations with co
 ## v0.3 dashboard acceptance
 
 Dashboard container runs without root, capabilities, CLI credentials, SQLite or writable app filesystem. It contacts only the two scoped hub endpoints over verified HTTPS. Browser sessions are separate from hub bearer authentication; host/origin checks, HttpOnly SameSite cookies, CSRF, login throttling, and optimistic budget updates are covered by tests. Deployment-specific TLS, Docker networking, Windows/UniFi firewall rules, and actual provider behavior still require acceptance on the target machines. See [Dashboard deployment](dashboard.md).
+
+
+## v0.3.1 adversarial regression review
+
+Tested pause/resume during queued work, route-specific ceilings and insufficient reservation balance, deceptive HTTP-200 errors, multiline and failed SSE, rollover maintenance rollback, implausible usage, path-reserved IDs and incompatible dashboard upstream responses. The browser test additionally disconnects the hub, checks stale-data protection, supplies an incompatible response, and verifies recovery. Actual provider/OS/network acceptance remains required.

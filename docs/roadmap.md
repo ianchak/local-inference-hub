@@ -1,0 +1,25 @@
+# Project roadmap
+
+This is a community roadmap, not a release commitment. Discuss major features in GitHub issues before implementation.
+
+## Reliability and deployment
+
+- Improve deterministic tests for provider failures, process interruption, Windows service identity, and Docker networking.
+- Publish documented upgrade/rollback and backup recovery workflows.
+- Expand CLI version compatibility tests using officially supported interfaces.
+
+## Cost and observability
+
+- Aggregate studio-wide metered budgets with per-provider caps.
+- Per-project and per-agent attribution and historical reports.
+- Configurable usage and budget threshold notifications.
+- Availability, throttling and latency trends; export for existing monitoring stacks.
+
+## User experience and integrations
+
+- Improve job timelines, search and accessibility in the dashboard.
+- Document and test integration examples for agent orchestration frameworks.
+- Evaluate additional supported local and API model providers.
+- Simplify verified TLS and deployment configuration without weakening default security.
+
+The project intentionally does not include public subscription-account sharing, credential extraction, hidden provider bypasses, or guarantees of exact vendor billing/credit balances. Contributions should preserve the trusted-LAN deployment model.

@@ -1,6 +1,6 @@
 {
   "name": "local-inference-hub",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,7 +10,7 @@
     "start": "node --env-file-if-exists=.env src/main.ts",
     "dev": "node --watch --env-file-if-exists=.env src/main.ts",
     "check": "tsc --noEmit && tsc -p dashboard/tsconfig.json",
-    "test": "node --test test/gateway.test.ts test/budgets.test.ts test/dashboard.test.ts",
+    "test": "node --test test/gateway.test.ts test/budgets.test.ts test/dashboard.test.ts test/resilience.test.ts",
     "backup": "node --env-file-if-exists=.env scripts/backup.ts",
     "build:dashboard": "vite build --config dashboard/vite.config.ts",
     "build": "npm run check && npm run build:dashboard",
@@ -32,5 +32,6 @@
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "~5.9.3",
     "vite": "^8.4.4"
-  }
+  },
+  "license": "MIT"
 }

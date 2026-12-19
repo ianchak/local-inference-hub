@@ -1,8 +1,17 @@
 # Local Inference Hub
 
-Private, single-operator AI gateway for a trusted LAN. Run it on a Windows worker and connect from an Ubuntu orchestration server (for example Hermes Agent). Separates true OpenAI-compatible inference from delegation to official local agent CLIs. No scraping, OAuth token extraction, or unofficial provider protocols.
+[![CI](https://github.com/ianchak/local-inference-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/ianchak/local-inference-hub/actions/workflows/ci.yml)
+[MIT License](LICENSE) · [Contributing](CONTRIBUTING.md) · [Roadmap](docs/roadmap.md) · [Changelog](CHANGELOG.md)
 
-**Version 0.3.0 — dashboard and production-hardening release candidate.** Durable SQLite state, transactional provider budgets, usage telemetry, and recovery safeguards are implemented and covered by automated tests using mock upstreams and real fixture subprocesses. Installation and live CLI/provider compatibility on the actual Windows worker remain acceptance requirements.
+**A self-hosted control plane for AI inference and agent workloads on a trusted LAN.**
+
+Connect authorized Codex CLI and Claude Code sessions, local LLM servers and OpenAI-compatible API providers to your studio or homelab from one gateway. Monitor usage, enforce per-provider budgets, queue jobs and operate them through an isolated Docker dashboard.
+
+Run the worker natively on Windows (where your official CLIs are authenticated) and connect remotely from an Ubuntu orchestration server or other trusted LAN clients. The dashboard and worker operate independently, with verified HTTPS and separately scoped credentials. No scraping, OAuth token extraction, or unofficial provider protocols.
+
+**Version 0.3.1 — reliability and community release.** Automated coverage includes Windows, Ubuntu, Docker and browser workflows, using mocked providers and fixture subprocesses. Target-machine TLS, network configuration and official CLI compatibility still require local acceptance testing.
+
+[Windows setup](docs/windows.md) · [Docker dashboard setup](docs/dashboard.md) · [Budget operations](docs/budgets.md) · [Hermes integration](docs/hermes.md)
 
 ## Architecture
 
@@ -45,7 +54,7 @@ Copy-Item .env.example .env
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Generate a different random secret for `GATEWAY_ADMIN_TOKEN` if you want to enable budget administration from your studio dashboard. Store both in your local secret store or private .env. An omitted admin token disables administration. Never send the admin token to Hermes agents. Worker/admin tokens cannot be passed as CLI or upstream credentials.
+Generate separate random secrets for `GATEWAY_ADMIN_TOKEN` (direct admin API) and `GATEWAY_DASHBOARD_TOKEN` (Docker dashboard). Store credentials in a private local secret store or .env; never send admin or dashboard tokens to Hermes agents. Omitted credentials disable the corresponding privileged interfaces. Gateway credentials cannot be passed as CLI or upstream credentials.
 
 Edit `gateway.config.json`:
 
@@ -65,7 +74,7 @@ Run `scripts/smoke-test.ps1` with the worker bearer token set in your client env
 
 ## API
 
-All endpoints require the worker or admin bearer token unless marked admin-only.
+Endpoints require the worker or admin bearer token, except those explicitly marked admin-only or dashboard-token-only.
 
 | Method and path | Description |
 |---|---|
@@ -151,3 +160,10 @@ Gateway dollar limits are strict **admission limits based on local estimated/res
 A crash may leave an external process or workspace effect. Interrupted running CLI providers are automatically paused on startup: verify no orphaned agent remains and inspect the worktree before unpausing. An interrupted or failed metered request retains its reservation unless a higher known estimate exists or an authorized operator reconciles verified cost.
 
 Job results and idempotency keys are bounded by count/age; expired keys cannot deduplicate later submissions. Ledger retention defaults to 365 days; time periods are UTC admission dates, not provider invoice cycles. No exactly-once execution, per-agent ACL, automatic vendor billing reconciliation, or subscription quota introspection.
+
+
+## Join the project
+
+Local Inference Hub is open source under the [MIT license](LICENSE). Contributions are welcome, including documentation, reproducible bug reports, new official provider integrations and reliability tests. You can run the test suite without paid API credentials. Read [CONTRIBUTING.md](CONTRIBUTING.md), browse the [open issues](https://github.com/ianchak/local-inference-hub/issues), and propose features against the [roadmap](docs/roadmap.md).
+
+Please use the [security policy](SECURITY.md) for private vulnerability reporting. The MIT license covers this repository's code; use of external models, APIs and CLI subscriptions is subject to their own terms and licenses.
