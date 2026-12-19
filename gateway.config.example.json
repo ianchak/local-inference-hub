@@ -1,0 +1,48 @@
+{
+  "host": "127.0.0.1",
+  "port": 8787,
+  "allowedIps": [],
+  "allowInsecureLanHttp": false,
+  "maxQueued": 20,
+  "maxRetained": 200,
+  "maxInferenceConcurrent": 4,
+  "requestsPerMinute": 120,
+  "maxJobSeconds": 900,
+  "inferenceTimeoutSeconds": 120,
+  "workspaces": {
+    "sandbox": "C:\\AI\\sandbox"
+  },
+  "cli": {
+    "codex": {
+      "enabled": false,
+      "executable": "C:\\Path\\To\\codex.exe",
+      "models": [],
+      "allowWorkspaceWrite": false,
+      "dailyJobLimit": 20
+    },
+    "claude": {
+      "enabled": false,
+      "executable": "C:\\Path\\To\\claude.exe",
+      "models": [],
+      "dailyJobLimit": 20
+    }
+  },
+  "models": {
+    "local-llm": {
+      "enabled": false,
+      "baseUrl": "http://127.0.0.1:8080/v1",
+      "upstreamModel": "replace-with-server-model-id",
+      "maxOutputTokens": 4096,
+      "dailyRequestLimit": 200
+    },
+    "openai-api": {
+      "enabled": false,
+      "baseUrl": "https://api.openai.com/v1",
+      "upstreamModel": "replace-with-available-model-id",
+      "apiKeyEnv": "OPENAI_API_KEY",
+      "tokenField": "max_completion_tokens",
+      "maxOutputTokens": 4096,
+      "dailyRequestLimit": 50
+    }
+  }
+}
