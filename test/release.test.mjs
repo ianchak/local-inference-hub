@@ -17,4 +17,5 @@ test('a late or retried older build cannot move latest backward', () => {
   assert.equal(distTag('0.4.3', '0.4.2', '3'), 'latest');
   assert.equal(distTag('0.4.3', '0.4.3', '3'), 'latest');
   assert.equal(distTag('0.4.1', '', '1'), 'latest');
+  assert.equal(distTag('0.4.1', '0.0.0-stage', '1'), 'latest');
 });

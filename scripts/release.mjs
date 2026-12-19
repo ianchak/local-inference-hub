@@ -25,7 +25,8 @@ export function compareVersions(first, second) {
 export function distTag(version, latest, runNumber) {
   if (!/^[1-9]\d*$/.test(String(runNumber))) throw new Error('Invalid workflow run number');
   stableVersion(version);
-  return latest === '' || compareVersions(version, latest) >= 0 ? 'latest' : 'build-' + runNumber;
+  // npm reserves this placeholder for a newly staged/trusted package with no public release.
+  return latest === '' || latest === '0.0.0-stage' || compareVersions(version, latest) >= 0 ? 'latest' : 'build-' + runNumber;
 }
 export function integrity(file) {
   return 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64');

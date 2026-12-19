@@ -68,12 +68,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(node scripts/release.mjs integrity ./local-inference-hub.tgz)" = "$INTEGRITY"
-          if npm view "local-inference-hub@$VERSION" dist.integrity --json > "$RUNNER_TEMP/existing.json" 2> "$RUNNER_TEMP/registry.err"; then
+          if npm view "local-inference-hub@$VERSION" dist.integrity --json --prefer-online > "$RUNNER_TEMP/existing.json" 2> "$RUNNER_TEMP/registry.err"; then
             # A rerun may have already published the same immutable version.
             test "$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" "$RUNNER_TEMP/existing.json")" = "$INTEGRITY"
             echo "Identical version already published; continuing."
           elif grep -q 'E404' "$RUNNER_TEMP/registry.err"; then
-            if npm view local-inference-hub@latest version --json > "$RUNNER_TEMP/latest.json" 2> "$RUNNER_TEMP/registry.err"; then
+            if npm view local-inference-hub@latest version --json --prefer-online > "$RUNNER_TEMP/latest.json" 2> "$RUNNER_TEMP/registry.err"; then
               latest="$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" "$RUNNER_TEMP/latest.json")"
             elif grep -q 'E404' "$RUNNER_TEMP/registry.err"; then
               latest=""
@@ -110,7 +110,7 @@ jobs:
             test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
             echo "Release already exists for the expected source commit."
           else
-            latest="$(npm view local-inference-hub@latest version --json | node -pe 'JSON.parse(require("node:fs").readFileSync(0,"utf8"))')"
+            latest="$(npm view local-inference-hub@latest version --json --prefer-online | node -pe 'JSON.parse(require("node:fs").readFileSync(0,"utf8"))')"
             is_latest=false
             if [ "$latest" = "$VERSION" ]; then is_latest=true; fi
             gh release create "$tag" ./local-inference-hub.tgz --repo "$GITHUB_REPOSITORY" \
