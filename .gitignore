@@ -17,3 +17,9 @@ backups/
 *.sqlite-wal
 *.sqlite-shm
 *.sqlite-journal
+
+!.env.dashboard.example
+secrets/
+
+test-results/
+playwright-report/

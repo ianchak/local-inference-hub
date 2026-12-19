@@ -21,11 +21,14 @@ const chatSchema=z.object({
 }).strict();
 const err=(status:number,message:string)=>new HttpError(status,message);
 function take<T>(parsed:z.ZodSafeParseResult<T>):T {if(!parsed.success)throw err(400,'Invalid request: '+parsed.error.issues.map(i=>i.path.join('.')+': '+i.message).join('; '));return parsed.data;}
-export async function makeServer(config:Config,opts:{token?:string;runner?:Runner;fetcher?:typeof fetch;logger?:boolean;adminToken?:string;databasePath?:string}={}):Promise<FastifyInstance>{
+export async function makeServer(config:Config,opts:{token?:string;runner?:Runner;fetcher?:typeof fetch;logger?:boolean;adminToken?:string;databasePath?:string;dashboardToken?:string}={}):Promise<FastifyInstance>{
   const token=opts.token??process.env[config.tokenEnv];
   if(!token || token.length<32)throw new Error('Provide a gateway bearer token of at least 32 characters');
   const adminToken=opts.adminToken??process.env[config.adminTokenEnv];
   if(adminToken&&(adminToken.length<32||adminToken===token))throw new Error('Admin token must be distinct and at least 32 characters');
+  const dashboardToken=opts.dashboardToken??process.env[config.dashboardTokenEnv];
+  if(dashboardToken&&(dashboardToken.length<32||dashboardToken===token||dashboardToken===adminToken))throw new Error('Dashboard token must be distinct and at least 32 characters');
+  const dashboardExpected=dashboardToken?digest('Bearer '+dashboardToken):undefined;
   const app=Fastify({logger:opts.logger===false?false:{redact:['req.headers.authorization','headers.authorization','authorization']},logController:new LogController({disableRequestLogging:true}),bodyLimit:1024*1024,requestTimeout:30000,
     ...(config.tls?{https:{key:readFileSync(config.tls.keyFile),cert:readFileSync(config.tls.certFile)}}:{})});
   const usage=new Usage(config,opts.databasePath),jobs=new Jobs(config,usage,opts.runner);
@@ -34,11 +37,19 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   const isAdmin=(auth:string|undefined)=>!!adminExpected&&timingSafeEqual(digest(auth??''),adminExpected);
   const controllers=new Set<AbortController>();
   let closing=false;
-  let minute=0,requestCount=0,activeInference=0;
+  let minute=0,requestCount=0,activeInference=0,dashboardMinute=0,dashboardRequests=0;
   app.addHook('onRequest',async(req,reply)=>{
     reply.header('cache-control','no-store').header('x-content-type-options','nosniff');
     const ip=req.ip.replace(/^::ffff:/,'');
     if(config.allowedIps.length&&!config.allowedIps.includes(ip))throw err(403,'Client IP is not allowed');
+    const dashboardRoute=req.routeOptions.url==='/v1/dashboard/snapshot'||req.routeOptions.url==='/v1/dashboard/budgets/:id';
+    if(dashboardRoute){
+      if(!dashboardExpected||!timingSafeEqual(digest(req.headers.authorization??''),dashboardExpected))throw err(401,'Dashboard token required');
+      const window=Math.floor(Date.now()/60000);
+      if(window!==dashboardMinute){dashboardMinute=window;dashboardRequests=0;}
+      if(++dashboardRequests>120)throw err(429,'Dashboard request limit reached');
+      return;
+    }
     if(!timingSafeEqual(digest(req.headers.authorization??''),expected)&&!isAdmin(req.headers.authorization))throw err(401,'Unauthorized');
     const window=Math.floor(Date.now()/60000);
     if(window!==minute){minute=window;requestCount=0;}
@@ -86,8 +97,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
     return reply.type('text/plain; version=0.0.4').send(lines.join('\n'));
   });
   const available=(path:string)=>{try{return statSync(path).isFile();}catch{return false;}};
-  const providers=()=>{
-    const budgets=usage.snapshot().providers;
+  const providers=(budgets=usage.snapshot().providers)=>{
     const describe=(id:string,route:'cli'|'api',budgetId:string,configured:boolean)=>{
       const b=budgets.find(p=>p.id===budgetId)!;
       const exhausted=b.remaining.dailyRequests===0||b.remaining.monthlyRequests===0||b.remaining.dailyUsd===0||b.remaining.monthlyUsd===0;
@@ -103,6 +113,10 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   app.get('/health/ready',async(_,reply)=>{
     const routes=providers(),ready=!closing&&usage.healthy&&routes.some(p=>p.available);
     return reply.code(ready?200:503).send({status:ready?'ready':'not_ready',providers:routes});
+  });
+  app.get('/v1/jobs',async req=>{
+    const query=take(z.object({status:z.enum(['all','active','queued','running','succeeded','failed','cancelled','timed_out','interrupted']).default('all'),limit:z.coerce.number().int().min(1).max(200).default(100)}).strict().safeParse(req.query));
+    return {jobs:usage.listJobs(query.status,query.limit)};
   });
   app.post('/v1/jobs',async(req,reply)=>{
     if(closing||!usage.healthy)throw err(503,'Gateway is shutting down or ledger unavailable');
@@ -194,6 +208,17 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
       finish(true,parseUsage(data));
       return reply.send(data);
     }catch(e){if(!usage.healthy)throw err(503,'Usage ledger unavailable');finish(false,undefined,e instanceof HttpError&&e.status===429?'upstream_rate_limited':controller.signal.aborted?'interrupted':'failed');if(e instanceof HttpError)throw e;throw err(controller.signal.aborted?504:502,controller.signal.aborted?'Upstream request timed out or disconnected':'Upstream inference unavailable');}
+  });
+  app.get('/v1/dashboard/snapshot',async()=>{
+    const snapshot=usage.snapshot();
+    return {generatedAt:new Date().toISOString(),usage:snapshot,history:usage.history(),providers:providers(snapshot.providers),jobs:usage.listJobs('all',Math.min(config.maxRetained,200)),activeJobs:usage.listJobs('active',config.maxQueued+config.maxRetained),stats:{...jobs.stats(),inferenceRunning:activeInference},healthy:usage.healthy,closing};
+  });
+  app.put<{Params:{id:string}}>('/v1/dashboard/budgets/:id',async req=>{
+    const body=take(z.object({expected:budgetPolicy,limits:budgetLimits.extend({paused:z.boolean()})}).strict().safeParse(req.body));
+    const current=budgetPolicy.parse(usage.policy(req.params.id));
+    if(JSON.stringify(body.expected)!==JSON.stringify(current))throw err(409,'Budget changed in another session. Reload the latest settings before editing.');
+    take(budgetPolicy.safeParse({...body.limits,billing:current.billing}));
+    return usage.updatePolicy(req.params.id,body.limits);
   });
   app.addHook('preClose',async()=>{closing=true;for(const c of controllers)c.abort();await jobs.close();});
   app.addHook('onClose',async()=>{usage.close();});

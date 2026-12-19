@@ -137,6 +137,17 @@ export class Usage {
     this.db.prepare('INSERT INTO jobs(id,view,updated_at,request_hash,idempotency_key) VALUES(?,?,?,?,?)').run(id,JSON.stringify(view),iso(),hash,key);
   }
   saveJob(id:string,view:object){this.db.prepare('UPDATE jobs SET view=?,updated_at=? WHERE id=?').run(JSON.stringify(view),iso(),id);}
+  listJobs(status:'all'|'active'|'queued'|'running'|'succeeded'|'failed'|'cancelled'|'timed_out'|'interrupted'='all',limit=100){
+    // Select metadata only; avoid materializing retained result text in listings.
+    const where=status==='all'?'':status==='active'?"WHERE json_extract(view,'$.status') IN ('queued','running')":"WHERE json_extract(view,'$.status')=?";
+    const sql=`SELECT id,json_extract(view,'$.provider') provider,json_extract(view,'$.project') project,
+      json_extract(view,'$.model') model,json_extract(view,'$.mode') mode,json_extract(view,'$.status') status,
+      json_extract(view,'$.createdAt') createdAt,json_extract(view,'$.startedAt') startedAt,
+      json_extract(view,'$.finishedAt') finishedAt,updated_at updatedAt
+      FROM jobs ${where}
+      ORDER BY CASE json_extract(view,'$.status') WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,updated_at DESC,id DESC LIMIT ?`;
+    return this.db.prepare(sql).all(...(status==='all'||status==='active'?[]:[status]),limit).map(r=>({...r}));
+  }
   job(id:string):JobRecord|undefined{return this.db.prepare('SELECT * FROM jobs WHERE id=?').get(id) as unknown as JobRecord|undefined;}
   byKey(key:string):JobRecord|undefined{return this.db.prepare('SELECT * FROM jobs WHERE idempotency_key=?').get(key) as unknown as JobRecord|undefined;}
   private maintenance(){

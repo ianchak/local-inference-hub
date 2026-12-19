@@ -55,6 +55,7 @@ export const configSchema = z.object({
   tls: z.object({ keyFile: absolute, certFile: absolute }).optional(),
   tokenEnv: envName.refine(n=>/^GATEWAY_/i.test(n)).default('GATEWAY_TOKEN'),
   adminTokenEnv: envName.refine(n=>/^GATEWAY_/i.test(n)).default('GATEWAY_ADMIN_TOKEN'),
+  dashboardTokenEnv: envName.refine(n=>/^GATEWAY_/i.test(n)).default('GATEWAY_DASHBOARD_TOKEN'),
   databasePath:z.string().min(1).refine(p=>p!==':memory:', 'Production requires a durable SQLite database').default('data/gateway.sqlite'),
   requireIdempotencyForWrites:z.boolean().default(true),
   budgets:z.record(safeId,budgetPolicy).default({}),
@@ -73,7 +74,8 @@ export const configSchema = z.object({
 }).strict().superRefine((c, ctx) => {
   const issue=(message:string)=>ctx.addIssue({code:'custom',message});
   if(c.adminTokenEnv.toUpperCase()===c.tokenEnv.toUpperCase())issue('Admin and worker token names must differ');
-  const secretNames=[c.tokenEnv,c.adminTokenEnv].map(s=>s.toUpperCase());
+  const secretNames=[c.tokenEnv,c.adminTokenEnv,c.dashboardTokenEnv].map(s=>s.toUpperCase());
+  if(new Set(secretNames).size!==3)issue('Dashboard, admin and worker token names must differ');
   const local = ['127.0.0.1', '::1', 'localhost'].includes(c.host);
   if (!local && (!c.allowedIps.length || (!c.tls && !c.allowInsecureLanHttp))) {
     ctx.addIssue({code:'custom', message:'Non-loopback listeners require allowedIps and TLS (or explicit allowInsecureLanHttp).'});

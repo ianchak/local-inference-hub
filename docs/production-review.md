@@ -29,3 +29,7 @@ Scope: single-operator LAN worker, not a public hosted API.
 - No auth/session introspection, vendor invoice API sync, exactly-once execution or automatic multi-worker failover is implemented. No claim that all vendor plan terms authorize generalized subscription proxying. Use documented CLI/SDK flows for own tasks and API keys for general inference.
 
 Once the above is passed, release the worker into trusted LAN operations with conservative limits and gradual workload increases.
+
+## v0.3 dashboard acceptance
+
+Dashboard container runs without root, capabilities, CLI credentials, SQLite or writable app filesystem. It contacts only the two scoped hub endpoints over verified HTTPS. Browser sessions are separate from hub bearer authentication; host/origin checks, HttpOnly SameSite cookies, CSRF, login throttling, and optimistic budget updates are covered by tests. Deployment-specific TLS, Docker networking, Windows/UniFi firewall rules, and actual provider behavior still require acceptance on the target machines. See [Dashboard deployment](dashboard.md).
