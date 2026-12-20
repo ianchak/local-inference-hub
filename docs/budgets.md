@@ -75,9 +75,9 @@ SQLite uses integer microdollars and transactional admission checks across alias
 ## 3. Monitor usage
 
 ```bash
-curl -fsS "$GATEWAY_URL/v1/usage" -H "Authorization: Bearer $GATEWAY_TOKEN"
-curl -fsS "$GATEWAY_URL/v1/providers" -H "Authorization: Bearer $GATEWAY_TOKEN"
-curl -fsS "$GATEWAY_URL/v1/usage/history" -H "Authorization: Bearer $GATEWAY_TOKEN"
+curl --cacert "$GATEWAY_CA" -fsS "$GATEWAY_URL/v1/usage" -H "Authorization: Bearer $GATEWAY_TOKEN"
+curl --cacert "$GATEWAY_CA" -fsS "$GATEWAY_URL/v1/providers" -H "Authorization: Bearer $GATEWAY_TOKEN"
+curl --cacert "$GATEWAY_CA" -fsS "$GATEWAY_URL/v1/usage/history" -H "Authorization: Bearer $GATEWAY_TOKEN"
 ```
 
 Per provider and per route, the response exposes admitted, completed, failed and pending request counts, input/output/cached tokens, charged USD, reserved USD, provider-reported nominal USD, uncertain-cost count and upstream rate-limit count. Provider totals also show policy, remaining request/dollar budgets, and any overrun. Request billing classes and telemetry are explicit; do not aggregate subscription-reported nominal cost into actual invoice spend.
@@ -109,10 +109,10 @@ Recommended alerts: remaining monthly USD or requests near zero for active provi
 
 ## 4. Change budgets from the studio dashboard
 
-Give only the backend dashboard operator service the distinct admin secret. Never expose it in the React frontend or to agent prompts.
+The built-in dashboard uses its own scoped dashboard token. For direct admin commands, use the separate admin token in a private operator terminal; never expose it in the browser or to agents. Use the HTTPS URL and trusted CA from the Windows setup.
 
 ```bash
-curl -fsS -X PUT "$GATEWAY_URL/v1/budgets/openai-api" \
+curl --cacert "$GATEWAY_CA" -fsS -X PUT "$GATEWAY_URL/v1/budgets/openai-api" \
   -H "Authorization: Bearer $GATEWAY_ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"paused":false,"dailyRequests":20,"monthlyRequests":300,"dailyUsd":1,"monthlyUsd":10}'
@@ -125,7 +125,7 @@ The example intentionally changes a limit; replace the numbers with approved amo
 An admin can inspect recent ledger rows through GET /v1/usage/transactions (optionally ?provider=openai-api&limit=50). API responses include `X-Hub-Reservation-Id`; job IDs also identify their reservation. When you have verified the cost for that exact transaction in your provider's billing records, reconcile it:
 
 ```bash
-curl -fsS -X POST "$GATEWAY_URL/v1/usage/transactions/RESERVATION_ID/reconcile" \
+curl --cacert "$GATEWAY_CA" -fsS -X POST "$GATEWAY_URL/v1/usage/transactions/RESERVATION_ID/reconcile" \
   -H "Authorization: Bearer $GATEWAY_ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"actualUsd":0.0123,"reason":"Matched provider billing record"}'

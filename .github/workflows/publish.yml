@@ -90,16 +90,21 @@ jobs:
           # Allow registry propagation, but never declare a release until the
           # public immutable package has exactly the verified artifact digest.
           verified=false
-          for attempt in {1..10}; do
+          for attempt in {1..60}; do
             if npm view "local-inference-hub@$VERSION" dist.integrity --json --prefer-online > "$RUNNER_TEMP/verified.json" 2> "$RUNNER_TEMP/registry.err"; then
               actual="$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" "$RUNNER_TEMP/verified.json")"
               test "$actual" = "$INTEGRITY"
               verified=true
               break
             fi
-            sleep 6
+            echo "Waiting for npm registry propagation ($attempt/60)"
+            sleep 10
           done
-          test "$verified" = true
+          if [ "$verified" != true ]; then
+            cat "$RUNNER_TEMP/registry.err" >&2
+            echo "Publication not visible yet; rerun failed jobs after registry propagation." >&2
+            exit 1
+          fi
   github-release:
     needs: [pack, publish]
     runs-on: ubuntu-latest
@@ -134,11 +139,12 @@ jobs:
           fi
           # Do not let a delayed older run replace the current latest release.
           is_latest=false
-          for attempt in {1..10}; do
+          for attempt in {1..60}; do
             latest="$(npm view local-inference-hub@latest version --json --prefer-online | node -pe 'JSON.parse(require("node:fs").readFileSync(0,"utf8"))')"
             if [ "$latest" = "$VERSION" ]; then is_latest=true; break; fi
             if [ "$(node scripts/release.mjs tag "$VERSION" "$latest" "$GITHUB_RUN_NUMBER")" != latest ]; then break; fi
-            sleep 3
+            echo "Waiting for npm latest dist-tag ($attempt/60)"
+            sleep 10
           done
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName > /dev/null 2>&1; then
             gh release create "$tag" ./local-inference-hub.tgz --repo "$GITHUB_REPOSITORY" \

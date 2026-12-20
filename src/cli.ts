@@ -16,9 +16,11 @@ export type Runner = (request: JobRequest, config: CliConfig, cwd: string, signa
 
 export function invocation(req: JobRequest, config: CliConfig) {
   const model = req.model ?? config.defaultModel;
+  // Bare mode deliberately ignores subscription sign-in. Safe mode retains authentication.
+  const apiBilled = config.authEnv.includes('ANTHROPIC_API_KEY');
   const args = req.provider === 'codex'
     ? ['--ignore-user-config', 'exec', '--json', '--ephemeral', '--sandbox', req.mode, '--skip-git-repo-check', ...(model ? ['--model', model] : []), '-']
-    : ['--bare', '--restricted', '--no-session-persistence', '--tools', '', '--disallowedTools', 'mcp__*', '--max-turns', '1', ...(config.reservationUsd?['--max-budget-usd', String(config.reservationUsd)]:[]), '--output-format', 'json', '-p', ...(model ? ['--model', model] : [])];
+    : [apiBilled ? '--bare' : '--safe-mode', '--restricted', '--settings', '{"disableAllHooks":true}', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--no-session-persistence', '--tools', '', '--disallowedTools', 'mcp__*', '--max-turns', '1', ...(apiBilled&&config.reservationUsd?['--max-budget-usd', String(config.reservationUsd)]:[]), '--output-format', 'json', '-p', ...(model ? ['--model', model] : [])];
   return { executable: config.executable, args: [...config.prefixArgs, ...args] };
 }
 

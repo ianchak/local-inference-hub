@@ -12,7 +12,7 @@ Run the worker natively on Windows (where your official CLIs are authenticated) 
 
 **Release series 0.4.x — npm distribution and community releases.** Automated coverage includes Windows, Ubuntu, Docker and browser workflows, using mocked providers and fixture subprocesses. Target-machine TLS, network configuration and official CLI compatibility still require local acceptance testing.
 
-[Windows setup](docs/windows.md) · [Docker dashboard setup](docs/dashboard.md) · [Budget operations](docs/budgets.md) · [Hermes integration](docs/hermes.md)
+[Full installation guide](docs/windows.md) · [Provider setup](docs/providers.md) · [Docker dashboard setup](docs/dashboard.md) · [Budget operations](docs/budgets.md) · [Hermes integration](docs/hermes.md)
 
 ## Architecture
 
@@ -78,7 +78,7 @@ Copy-Item .env.example .env
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Generate separate random secrets for `GATEWAY_ADMIN_TOKEN` (direct admin API) and `GATEWAY_DASHBOARD_TOKEN` (Docker dashboard). Store credentials in a private local secret store or .env; never send admin or dashboard tokens to Hermes agents. Omitted credentials disable the corresponding privileged interfaces. Gateway credentials cannot be passed as CLI or upstream credentials.
+Run the random-secret command three times and store distinct secrets in `.env` for `GATEWAY_TOKEN` (client requests), `GATEWAY_ADMIN_TOKEN` (direct admin API) and `GATEWAY_DASHBOARD_TOKEN` (Docker dashboard). Store credentials in a private local secret store or .env; never send admin or dashboard tokens to Hermes agents. Omitted credentials disable the corresponding privileged interfaces. Gateway credentials cannot be passed as CLI or upstream credentials.
 
 Edit `gateway.config.json` (applicable to both source and npm installations):
 
@@ -150,12 +150,12 @@ Use a configured project alias rather than a path. Optional `model` must be expl
 
 Poll until `succeeded`, `failed`, `cancelled`, `timed_out` or `interrupted`. Success contains `result.text` and may include `result.usage`. Running cancellation is asynchronous. Status SSE is not a full transcript. Use an `Idempotency-Key` tied to the studio task; mandatory by default for write jobs. Identical requests with the same retained key return the previous job; conflicting inputs return 409. Never automatically replay interrupted jobs.
 
-Claude uses restricted bare mode, one turn and no built-in tools (answer generation only); optional estimated per-run spend cap for explicitly metered Claude. Codex defaults to read-only, with an opt-in workspace-write mode for trusted dedicated worktrees.
+Claude subscription jobs use safe/restricted mode with hooks and MCP disabled where permitted by managed policy, one turn and no built-in tools (answer generation only); bare mode and an estimated per-run spend cap are used for explicitly metered Claude. Codex defaults to read-only, with an opt-in workspace-write mode for trusted dedicated worktrees.
 
 ### Direct inference example (Ubuntu)
 
 ```bash
-curl -fsS "$GATEWAY_URL/v1/chat/completions" \
+curl --cacert "$GATEWAY_CA" -fsS "$GATEWAY_URL/v1/chat/completions" \
   -H "Authorization: Bearer $GATEWAY_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"model":"local-llm","messages":[{"role":"user","content":"Summarize the task"}],"max_tokens":500}'
@@ -164,6 +164,8 @@ curl -fsS "$GATEWAY_URL/v1/chat/completions" \
 Use `stream: true` for SSE. The gateway asks compatible upstreams to include usage in final stream chunks. Metered routes allow text messages and function tools only; they reject media and unsupported hosted tools to avoid unmetered modality/tool charges. Model feature compatibility depends on upstream. Native API schemas not compatible with chat completions can be called separately through Hermes, but those requests are outside this ledger's enforcement.
 
 ## Production deployment and upgrade
+
+- [Provider setup and workspace examples](docs/providers.md)
 
 - [Docker dashboard setup and network/firewall configuration](docs/dashboard.md)
 - [Windows deployment and recovery](docs/windows.md)
