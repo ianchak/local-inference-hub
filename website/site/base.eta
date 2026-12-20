@@ -1,0 +1,30 @@
+<% const home = stati.page.url === "/"; %>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= stati.page.title %><% if (!home) { %> · Local Inference Hub<% } %></title>
+  <link rel="icon" type="image/png" href="<%= stati.url('/favicon.png') %>">
+  <link rel="stylesheet" href="<%= stati.url('/styles.css') %>">
+  <script defer src="<%= stati.url('/docs.js') %>"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="<%= stati.url('/') %>" aria-label="Local Inference Hub home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Local Inference <b>Hub</b></span></a>
+    <nav class="topnav" aria-label="Primary">
+      <a href="<%= stati.url('/docs/installation') %>">Docs</a>
+      <a href="https://github.com/ianchak/local-inference-hub">GitHub ↗</a>
+      <a href="https://www.npmjs.com/package/local-inference-hub">npm ↗</a>
+    </nav>
+    <button class="search-trigger" type="button" data-search>Search docs <kbd>/</kbd></button>
+  </div>
+</header>
+<%~ stati.body %>
+
+<footer><div><a href="<%= stati.url('/') %>">Local Inference Hub</a><span>MIT licensed · Built with <a href="https://stati.build">Stati</a></span></div><a href="https://github.com/ianchak/local-inference-hub">View source ↗</a></footer>
+<dialog id="search-dialog" aria-label="Search documentation"><div class="search-head"><label for="search-input">Search documentation</label><button data-close-search type="button">Close</button></div><input id="search-input" placeholder="Search setup, budgets, dashboard…" autocomplete="off" type="search"><p id="search-status" role="status">Type to search the documentation.</p><div id="search-results"></div></dialog>
+</body>
+</html>

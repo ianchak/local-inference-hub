@@ -1,0 +1,37 @@
+<% stati.layout("/base"); %>
+
+<main id="main" class="home">
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="project-type"><span></span> MIT-licensed · Self-hosted</p>
+      <h1>One gateway.<br><em>Your AI providers.</em></h1>
+      <p class="hero-description">Connect your agents and applications to Codex CLI, Claude Code, local LLMs and OpenAI-compatible APIs. Control jobs, usage and provider budgets from your own infrastructure.</p>
+      <div class="actions"><a class="primary" href="<%= stati.url('/docs/installation') %>">Get started <span aria-hidden="true">→</span></a><a class="secondary" href="https://github.com/ianchak/local-inference-hub">View GitHub</a></div>
+      <div class="install"><div><span class="prompt">$</span> <code id="install-command">npm install -g local-inference-hub</code></div><button data-copy="install-command" type="button">Copy</button></div>
+      <p class="subtle">Node.js 24+ · Windows and Linux CI</p>
+    </div>
+    <div class="architecture" aria-label="Applications connect to Local Inference Hub, which routes authorized requests to configured providers">
+      <div class="diagram-caption"><span class="live-dot"></span> Your infrastructure</div>
+      <div class="diagram-client"><span>APPLICATIONS & AGENTS</span><strong>OpenAI-compatible API · CLI jobs</strong></div>
+      <div class="diagram-line"></div>
+      <div class="diagram-hub"><span class="hub-symbol">✣</span><strong>Local Inference Hub</strong><small>Queue · Budgets · Usage</small></div>
+      <div class="diagram-line"></div>
+      <div class="provider-grid"><div>Codex CLI</div><div>Claude Code</div><div>Local LLM</div><div>API providers</div></div>
+      <div class="diagram-footer">Private LAN · Scoped credentials · Verified TLS</div>
+    </div>
+  </section>
+  <section class="start-section">
+    <div class="section-title"><h2>Start building</h2><p>Deploy a gateway, integrate your agents, and stay in control of usage.</p></div>
+    <div class="guide-grid">
+      <% for (const [title, href, desc] of [
+        ['Install the package','/docs/installation','Install from npm and initialize a private worker configuration.'],
+        ['Gateway API','/docs/gateway','Route inference requests and submit, monitor or cancel jobs.'],
+        ['Docker dashboard','/docs/dashboard','Monitor running jobs, usage and budget limits from your browser.'],
+        ['Usage and budgets','/docs/budgets','Understand request ceilings, spend reservations and reconciliation.'],
+        ['Windows deployment','/docs/windows','Configure official CLIs, TLS, firewall access and scheduled startup.'],
+        ['Security and reliability','/docs/production','Review production acceptance, recovery and known limitations.']
+      ]) { %><a class="guide-card" href="<%= stati.url(href) %>"><h3><%= title %> <span aria-hidden="true">↗</span></h3><p><%= desc %></p></a><% } %>
+    </div>
+  </section>
+  <section class="community-banner"><div><h2>Built together, in the open.</h2><p>MIT licensed. Report issues, share your use case, improve provider integrations and contribute.</p></div><a class="secondary" href="<%= stati.url('/docs/contributing') %>">Contribute →</a></section>
+</main>
