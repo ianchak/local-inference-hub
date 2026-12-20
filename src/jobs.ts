@@ -1,13 +1,14 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { realpathSync, statSync } from 'node:fs';
+import { relative, isAbsolute, sep } from 'node:path';
 import type { Config, JobRequest, Provider } from './config.ts';
-import { runCli, type Result, type Runner, CliFailure } from './cli.ts';
+import { runCli, type Result, type Runner, CliFailure, CliTerminationUncertain } from './cli.ts';
 import { Usage } from './usage.ts';
 import { HttpError } from './errors.ts';
 
 type Status = 'queued'|'running'|'succeeded'|'failed'|'cancelled'|'timed_out'|'interrupted';
-type Job = { id:string; request:JobRequest; cwd:string; status:Status; createdAt:string; startedAt?:string; finishedAt?:string; result?:Result; error?:string; controller?:AbortController; cancellation?:'cancelled'|'timed_out'; queueTimer?:NodeJS.Timeout };
+type Job = { id:string; request:JobRequest; cwd:string; workspaceIdentity:string; status:Status; createdAt:string; startedAt?:string; finishedAt?:string; result?:Result; error?:string; controller?:AbortController; cancellation?:'cancelled'|'timed_out'; queueTimer?:NodeJS.Timeout };
 export type JobView={id:string;provider:Provider;project:string;mode:string;model?:string;status:Status;createdAt:string;startedAt?:string;finishedAt?:string;result?:Result;error?:string};
 export class Jobs {
   readonly events = new EventEmitter();
@@ -32,7 +33,7 @@ export class Jobs {
     if(key!==undefined&&!/^[a-zA-Z0-9._:-]{1,128}$/.test(key))throw new HttpError(400,'Invalid Idempotency-Key');
     const hash=createHash('sha256').update(JSON.stringify(request)).digest('hex');
     const existing=key?this.usage.byKey(key):undefined;
-    if(existing){if(existing.request_hash!==hash)throw new HttpError(409,'Idempotency-Key was already used for a different request');return {replayed:true,job:JSON.parse(existing.view) as JobView};}
+    if(existing){if(existing.request_hash!==hash)throw new HttpError(409,'Idempotency-Key was already used for a different request');if(existing.view===null)throw new HttpError(409,'Previous job result expired; operation will not be executed again','job_result_expired');return {replayed:true,job:JSON.parse(existing.view) as JobView};}
     const provider=this.config.cli[request.provider];
     if(!provider?.enabled)throw new HttpError(503,'CLI provider is disabled');
     if(request.model && !provider.models.includes(request.model))throw new HttpError(400,'Model is not allowlisted');
@@ -42,11 +43,11 @@ export class Jobs {
     if(request.timeout && request.timeout>this.config.maxJobSeconds)throw new HttpError(400,'Timeout exceeds configured maximum');
     const configured=this.config.workspaces[request.project];
     if(!configured || !Object.hasOwn(this.config.workspaces,request.project))throw new HttpError(400,'Project is not allowlisted');
-    let cwd:string;
-    try{cwd=realpathSync(configured);if(!statSync(cwd).isDirectory())throw new Error();}catch{throw new HttpError(503,'Configured workspace is unavailable');}
+    let cwd:string,workspaceIdentity:string;
+    try{({cwd,identity:workspaceIdentity}=this.inspectWorkspace(configured));}catch{throw new HttpError(503,'Configured workspace is unavailable');}
     if([...this.items.values()].filter(j=>j.status==='queued').length>=this.config.maxQueued)throw new HttpError(429,'Job queue is full');
     if(this.items.size>=this.config.maxRetained)throw new HttpError(429,'Active job capacity reached');
-    const j:Job={id:randomUUID(),request,cwd,status:'queued',createdAt:new Date().toISOString()};
+    const j:Job={id:randomUUID(),request,cwd,workspaceIdentity,status:'queued',createdAt:new Date().toISOString()};
     this.usage.transaction(()=>{
       this.usage.reserve({id:j.id,provider:provider.budgetProvider??request.provider,route:'cli:'+request.provider,routeDailyLimit:provider.dailyJobLimit,reservationUsd:provider.reservationUsd??0});
       this.usage.pruneJobs(this.config.maxRetained);
@@ -86,14 +87,30 @@ export class Jobs {
     this.emit(j);
   }
   private workspaceKey(cwd:string){return process.platform==='win32'?cwd.toLowerCase():cwd;}
+  private inspectWorkspace(configured:string){
+    const cwd=realpathSync.native(configured),stat=statSync(cwd,{bigint:true});
+    if(!stat.isDirectory())throw new Error('Workspace unavailable');
+    return {cwd,identity:stat.dev+':'+stat.ino+':'+stat.birthtimeNs};
+  }
+  private conflicts(cwd:string){
+    const key=this.workspaceKey(cwd);
+    const contains=(parent:string,child:string)=>{const r=relative(parent,child);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep));};
+    return [...this.workspaces].some(active=>contains(active,key)||contains(key,active));
+  }
   private quarantine(){this.closing=true;this.usage.healthy=false;process.exitCode=1;}
   private pump() {
     if(this.closing||!this.usage.healthy)return;
     try{for(const j of this.items.values()){
-      if(j.status!=='queued'||this.active.has(j.request.provider)||this.workspaces.has(this.workspaceKey(j.cwd)))continue;
+      if(j.status!=='queued'||this.active.has(j.request.provider)||this.conflicts(j.cwd))continue;
       // Pausing prevents previously admitted but not started work from firing.
       const provider=this.config.cli[j.request.provider]!;
       if(this.usage.policy(provider.budgetProvider??j.request.provider).paused){this.finish(j,'cancelled',undefined,'Provider paused');continue;}
+      // Reject a replacement directory or retargeted symlink/junction while
+      // queued. This is a pre-dispatch check, not an OS filesystem boundary.
+      try{
+        const current=this.inspectWorkspace(this.config.workspaces[j.request.project]);
+        if(this.workspaceKey(current.cwd)!==this.workspaceKey(j.cwd)||current.identity!==j.workspaceIdentity)throw new Error();
+      }catch{this.finish(j,'cancelled',undefined,'Workspace changed while queued; submit a new reviewed job');continue;}
       clearTimeout(j.queueTimer);
       this.active.add(j.request.provider);this.workspaces.add(this.workspaceKey(j.cwd));j.status='running';j.startedAt=new Date().toISOString();
       j.controller=new AbortController();
@@ -111,7 +128,19 @@ export class Jobs {
       try{
         result=await this.runner(j.request,this.config.cli[j.request.provider]!,j.cwd,j.controller!.signal);
         if(Buffer.byteLength(result.text)>512*1024)throw new CliFailure('Final answer exceeds retained result limit',result.usage);
-      }catch(error){
+       }catch(error){
+        if(error instanceof CliTerminationUncertain){
+          this.closing=true;
+          // An orphan could mutate an overlapping workspace after a restart.
+          // Persistently pause every enabled CLI budget, not only this route.
+          for(const [id,p] of Object.entries(this.config.cli)){
+            if(!p.enabled)continue;
+            const budget=p.budgetProvider??id,policy=this.usage.policy(budget);
+            if(!policy.paused){const {billing:_,...limits}=policy;this.usage.updatePolicy(budget,{...limits,paused:true});}
+          }
+          this.finish(j,'interrupted',undefined,'CLI termination could not be confirmed; inspect processes and workspaces before restarting');
+          this.quarantine();return;
+        }
         this.finish(j,j.cancellation??'failed',undefined,j.cancellation?undefined:error instanceof CliFailure?error.message:'CLI execution failed',error instanceof CliFailure?error.usage:undefined);return;
       }
       if(j.cancellation)this.finish(j,j.cancellation,undefined,undefined,result.usage);else this.finish(j,'succeeded',result);

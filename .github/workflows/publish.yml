@@ -15,14 +15,15 @@ jobs:
   pack:
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     outputs:
       version: ${{ steps.version.outputs.version }}
       integrity: ${{ steps.package.outputs.integrity }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: npm
@@ -37,7 +38,7 @@ jobs:
         run: |
           npm run test:package -- ./local-inference-hub.tgz
           echo "integrity=$(node scripts/release.mjs integrity ./local-inference-hub.tgz)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verified-npm-package
           path: local-inference-hub.tgz
@@ -46,19 +47,20 @@ jobs:
   publish:
     needs: pack
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment: npm
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: verified-npm-package
       - name: Publish with OIDC (idempotent on retry)
@@ -85,16 +87,33 @@ jobs:
           else
             cat "$RUNNER_TEMP/registry.err"; exit 1
           fi
+          # Allow registry propagation, but never declare a release until the
+          # public immutable package has exactly the verified artifact digest.
+          verified=false
+          for attempt in {1..10}; do
+            if npm view "local-inference-hub@$VERSION" dist.integrity --json --prefer-online > "$RUNNER_TEMP/verified.json" 2> "$RUNNER_TEMP/registry.err"; then
+              actual="$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))" "$RUNNER_TEMP/verified.json")"
+              test "$actual" = "$INTEGRITY"
+              verified=true
+              break
+            fi
+            sleep 6
+          done
+          test "$verified" = true
   github-release:
     needs: [pack, publish]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: verified-npm-package
       - name: Publish matching GitHub release and tarball
@@ -105,14 +124,23 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$VERSION"
-          test "$(node -e "console.log('sha512-'+require('node:crypto').createHash('sha512').update(require('node:fs').readFileSync('local-inference-hub.tgz')).digest('base64'))")" = "$INTEGRITY"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName > /dev/null 2>&1; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
-            echo "Release already exists for the expected source commit."
-          else
+          test "$(node scripts/release.mjs integrity ./local-inference-hub.tgz)" = "$INTEGRITY"
+          # Fail closed if a pre-existing tag is not the expected source commit
+          # (gh release create otherwise silently uses the existing tag).
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha > "$RUNNER_TEMP/tag.sha" 2> "$RUNNER_TEMP/tag.err"; then
+            test "$(cat "$RUNNER_TEMP/tag.sha")" = "$GITHUB_SHA"
+          elif ! grep -qi 'HTTP 404' "$RUNNER_TEMP/tag.err"; then
+            cat "$RUNNER_TEMP/tag.err"; exit 1
+          fi
+          # Do not let a delayed older run replace the current latest release.
+          is_latest=false
+          for attempt in {1..10}; do
             latest="$(npm view local-inference-hub@latest version --json --prefer-online | node -pe 'JSON.parse(require("node:fs").readFileSync(0,"utf8"))')"
-            is_latest=false
-            if [ "$latest" = "$VERSION" ]; then is_latest=true; fi
+            if [ "$latest" = "$VERSION" ]; then is_latest=true; break; fi
+            if [ "$(node scripts/release.mjs tag "$VERSION" "$latest" "$GITHUB_RUN_NUMBER")" != latest ]; then break; fi
+            sleep 3
+          done
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName > /dev/null 2>&1; then
             gh release create "$tag" ./local-inference-hub.tgz --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --title "Local Inference Hub $tag" --latest="$is_latest" \
               --notes "Automated release from main commit $GITHUB_SHA. All Windows, Ubuntu, Docker and browser CI jobs and the installed-package smoke test passed.
@@ -121,3 +149,17 @@ jobs:
           npm: https://www.npmjs.com/package/local-inference-hub/v/$VERSION
           The downloadable tarball is identical to the npm package."
           fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          # Recover from a previous partial release, without replacing an
+          # existing asset of unknown integrity.
+          assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[] | select(.name == "local-inference-hub.tgz")] | length')"
+          if [ "$assets" = 0 ]; then
+            gh release upload "$tag" ./local-inference-hub.tgz --repo "$GITHUB_REPOSITORY"
+          else
+            test "$assets" = 1
+          fi
+          verify_dir="$(mktemp -d)"
+          trap 'rm -rf "$verify_dir"' EXIT
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern local-inference-hub.tgz --dir "$verify_dir"
+          test "$(node scripts/release.mjs integrity "$verify_dir/local-inference-hub.tgz")" = "$INTEGRITY"
+          if [ "$is_latest" = true ]; then gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --latest; fi

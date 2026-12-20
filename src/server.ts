@@ -3,7 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
 import { z } from 'zod';
-import { type Config, type BudgetPolicy, jobSchema, budgetLimits, budgetPolicy } from './config.ts';
+import { type Config, type BudgetPolicy, jobSchema, budgetLimits, budgetPolicy, normalizeIp } from './config.ts';
 import { type Runner } from './cli.ts';
 import { Jobs } from './jobs.ts';
 import { HttpError } from './errors.ts';
@@ -31,29 +31,44 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   const dashboardExpected=dashboardToken?digest('Bearer '+dashboardToken):undefined;
   const app=Fastify({logger:opts.logger===false?false:{redact:['req.headers.authorization','headers.authorization','authorization']},logController:new LogController({disableRequestLogging:true}),bodyLimit:1024*1024,requestTimeout:30000,
     ...(config.tls?{https:{key:readFileSync(config.tls.keyFile),cert:readFileSync(config.tls.certFile)}}:{})});
+  // Bound unauthenticated slow headers and idle connection pressure without
+  // imposing a socket idle timeout on legitimate long-running SSE responses.
+  app.server.headersTimeout=10_000;
+  app.server.maxConnections=256;
   const usage=new Usage(config,opts.databasePath),jobs=new Jobs(config,usage,opts.runner);
+  const maintain=()=>{try{usage.maintain();}catch{app.log.error('Ledger maintenance failed; new work is disabled');}};
+  const maintenanceTimer=setInterval(maintain,60*60*1000);maintenanceTimer.unref();
   const expected=digest('Bearer '+token);
   const adminExpected=adminToken?digest('Bearer '+adminToken):undefined;
   const isAdmin=(auth:string|undefined)=>!!adminExpected&&timingSafeEqual(digest(auth??''),adminExpected);
   const controllers=new Set<AbortController>();
   let closing=false;
-  let minute=0,requestCount=0,activeInference=0,dashboardMinute=0,dashboardRequests=0;
+  let minute=0,requestCount=0,adminMinute=0,adminRequests=0,activeInference=0,dashboardMinute=0,dashboardRequests=0;
   app.addHook('onRequest',async(req,reply)=>{
     reply.header('cache-control','no-store').header('x-content-type-options','nosniff');
-    const ip=req.ip.replace(/^::ffff:/,'');
-    if(config.allowedIps.length&&!config.allowedIps.includes(ip))throw err(403,'Client IP is not allowed');
+    const ip=normalizeIp(req.ip);
+    if(config.allowedIps.length&&(!ip||!config.allowedIps.includes(ip)))throw err(403,'Client IP is not allowed');
     const dashboardRoute=req.routeOptions.url==='/v1/dashboard/snapshot'||req.routeOptions.url==='/v1/dashboard/budgets/:id';
     if(dashboardRoute){
       if(!dashboardExpected||!timingSafeEqual(digest(req.headers.authorization??''),dashboardExpected))throw err(401,'Dashboard token required');
       const window=Math.floor(Date.now()/60000);
       if(window!==dashboardMinute){dashboardMinute=window;dashboardRequests=0;}
       if(++dashboardRequests>120)throw err(429,'Dashboard request limit reached');
-      return;
+      maintain();return;
     }
-    if(!timingSafeEqual(digest(req.headers.authorization??''),expected)&&!isAdmin(req.headers.authorization))throw err(401,'Unauthorized');
+    const admin=isAdmin(req.headers.authorization);
+    if(!timingSafeEqual(digest(req.headers.authorization??''),expected)&&!admin)throw err(401,'Unauthorized');
     const window=Math.floor(Date.now()/60000);
-    if(window!==minute){minute=window;requestCount=0;}
-    if(++requestCount>config.requestsPerMinute)throw err(429,'Gateway request limit reached');
+    // Keep an independent emergency operator allowance when workers exhaust
+    // their request limit. Dashboard has a separate scoped counter as well.
+    if(admin){
+      if(window!==adminMinute){adminMinute=window;adminRequests=0;}
+      if(++adminRequests>120)throw err(429,'Admin request limit reached');
+    }else{
+      if(window!==minute){minute=window;requestCount=0;}
+      if(++requestCount>config.requestsPerMinute)throw err(429,'Gateway request limit reached');
+    }
+    maintain();
   });
   app.setErrorHandler((e,req,reply)=>{
     const code = typeof e==='object' && e!==null && 'statusCode' in e ? e.statusCode : undefined;
@@ -61,7 +76,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
     if(status===500)req.log.error({requestId:req.id},'Internal gateway failure');
     return reply.code(status).send({error:{message:e instanceof HttpError?e.message:status===500?'Internal gateway failure':'Invalid request',type:e instanceof HttpError?e.code:'gateway_error'}});
   });
-  app.get('/health',async()=>({status:usage.healthy?'ok':'degraded',providers:Object.entries(config.cli).filter(([,p])=>p.enabled).map(([id])=>id),...jobs.stats()}));
+  app.get('/health',async(_,reply)=>reply.code(usage.healthy&&!closing?200:503).send({status:usage.healthy&&!closing?'ok':'degraded',providers:Object.entries(config.cli).filter(([,p])=>p.enabled).map(([id])=>id),...jobs.stats()}));
   app.get('/v1/models',async()=>({object:'list',data:Object.entries(config.models).filter(([,m])=>m.enabled).map(([id])=>({id,object:'model',owned_by:'studio-gateway'}))}));
   app.get('/v1/usage',async()=>usage.snapshot());
   app.get('/v1/usage/history',async()=>usage.history());
@@ -72,6 +87,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   });
   app.post<{Params:{id:string}}>('/v1/usage/transactions/:id/reconcile',async req=>{
     if(!isAdmin(req.headers.authorization))throw err(403,'Admin token required');
+    if(!usage.healthy||closing)throw err(503,'Usage ledger unavailable or gateway closing');
     const body=take(z.object({actualUsd:z.number().min(0).max(1_000_000),reason:z.string().trim().min(1).max(500)}).strict().safeParse(req.body));
     return usage.reconcile(req.params.id,body.actualUsd,body.reason);
   });
@@ -136,21 +152,22 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   });
   app.get<{Params:{id:string}}>('/v1/jobs/:id',async req=>jobs.get(req.params.id));
   app.delete<{Params:{id:string}}>('/v1/jobs/:id',async req=>jobs.cancel(req.params.id));
-  let subscribers=0;
-  app.get<{Params:{id:string}}>('/v1/jobs/:id/events',async(req,reply)=>{
+  const subscriberClosers=new Set<()=>void>();
+  app.get<{Params:{id:string}}>('/v1/jobs/:id/events',{exposeHeadRoute:false},async(req,reply)=>{
     const initial=jobs.get(req.params.id);
-    if(subscribers>=20)throw err(429,'Event connection limit reached');
-    subscribers++;
+    if(closing)throw err(503,'Gateway is shutting down');
+    if(subscriberClosers.size>=20)throw err(429,'Event connection limit reached');
     reply.hijack();
     const res=reply.raw;res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store','x-content-type-options':'nosniff','connection':'keep-alive'});
     let cleaned=false;
-    const cleanup=()=>{if(cleaned)return;cleaned=true;subscribers--;clearInterval(timer);jobs.events.off(req.params.id,send);};
+    const cleanup=()=>{if(cleaned)return;cleaned=true;subscriberClosers.delete(close);clearInterval(timer);jobs.events.off(req.params.id,send);};
     const send=(state:ReturnType<Jobs['get']>)=>{
       if(!res.write('event: status\ndata: '+JSON.stringify(state)+'\n\n')){cleanup();res.end();return;}
       if(!['queued','running'].includes(state.status)){cleanup();res.end();}
     };
-    const timer=setInterval(()=>{if(!res.write(': heartbeat\n\n')){cleanup();res.end();}},15000);
-    res.on('close',cleanup);jobs.events.on(req.params.id,send);send(initial);
+    const close=()=>{cleanup();res.end();};
+    const timer=setInterval(()=>{if(!res.write(': heartbeat\n\n'))close();},15000);
+    subscriberClosers.add(close);res.on('close',cleanup);res.on('error',cleanup);jobs.events.on(req.params.id,send);send(initial);
   });
   app.post('/v1/chat/completions',async(req,reply)=>{
     if(closing||!usage.healthy)throw err(503,'Gateway is shutting down or ledger unavailable');
@@ -179,11 +196,11 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
     activeInference++;
     const abort=()=>controller.abort();
     reply.raw.on('close',abort);
-    const finish=(ok:boolean,u?:UsageReport,outcome=ok?'succeeded':'failed')=>{
+    const finish=(ok:boolean,u?:UsageReport,outcome=ok?'succeeded':'failed',uncertain=false)=>{
       if(finished)return;
       // Preserve the reservation until a successful durable settlement. Failure to
       // settle must not release budget capacity or allow more work silently.
-      try{usage.transaction(()=>usage.settle(reservation,{outcome,usage:u,chargeUsd:estimateCost(u,model.pricing),kind:'estimated'}));}
+      try{usage.transaction(()=>usage.settle(reservation,{outcome,usage:u,chargeUsd:estimateCost(u,model.pricing),kind:'estimated',uncertain}));}
       catch(e){closing=true;req.log.error({requestId:req.id},'Ledger settlement failed; stop accepting inference');throw e;}
       finally{finished=true;activeInference--;controllers.delete(controller);clearTimeout(timeout);reply.raw.off('close',abort);}
     };
@@ -202,7 +219,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
         const bounded=new Transform({transform(chunk,_,cb){bytes+=chunk.length;if(bytes>8*1024*1024)cb(new Error('Stream too large'));else{counter.feed(chunk);cb(null,chunk);}}});
         const stopStream=()=>{source.destroy(new Error('Stream cancelled'));bounded.destroy(new Error('Stream cancelled'));};
         controller.signal.addEventListener('abort',stopStream,{once:true});
-        const settleStream=(ok:boolean)=>{controller.signal.removeEventListener('abort',stopStream);try{finish(ok,counter.usage);}catch{controller.abort();}};
+        const settleStream=(ok:boolean)=>{controller.signal.removeEventListener('abort',stopStream);try{finish(ok,counter.usage,ok?'succeeded':'failed',!counter.finalUsage);}catch{controller.abort();}};
 
 
         source.on('error',e=>bounded.destroy(e));
@@ -215,7 +232,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
       for await(const chunk of Readable.fromWeb(response.body)){bytes+=chunk.length;if(bytes>8*1024*1024){controller.abort();throw err(502,'Upstream response too large');}chunks.push(Buffer.from(chunk));}
       const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));
       controller.signal.throwIfAborted();
-      if(!data||data.error||!Array.isArray(data.choices)||data.choices.length===0||data.choices.some((choice:unknown)=>!choice||typeof choice!=='object'||!('message' in choice)||!choice.message||typeof choice.message!=='object'||Array.isArray(choice.message)))throw err(502,'Invalid upstream completion');
+      if(!data||data.error||!Array.isArray(data.choices)||data.choices.length===0||data.choices.some((choice:unknown)=>!choice||typeof choice!=='object'||!('message' in choice)||!choice.message||typeof choice.message!=='object'||Array.isArray(choice.message))){finish(false,parseUsage(data));throw err(502,'Invalid upstream completion');}
       finish(true,parseUsage(data));
       return reply.send(data);
     }catch(e){if(!usage.healthy)throw err(503,'Usage ledger unavailable');finish(false,undefined,e instanceof HttpError&&e.status===429?'upstream_rate_limited':controller.signal.aborted?'interrupted':'failed');if(e instanceof HttpError)throw e;throw err(controller.signal.aborted?504:502,controller.signal.aborted?'Upstream request timed out or disconnected':'Upstream inference unavailable');}
@@ -231,7 +248,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
     take(budgetPolicy.safeParse({...body.limits,billing:current.billing}));
     return updateBudget(req.params.id,body.limits);
   });
-  app.addHook('preClose',async()=>{closing=true;for(const c of controllers)c.abort();await jobs.close();});
+  app.addHook('preClose',async()=>{closing=true;clearInterval(maintenanceTimer);for(const close of subscriberClosers)close();for(const c of controllers)c.abort();await jobs.close();});
   app.addHook('onClose',async()=>{usage.close();});
   return app;
 }

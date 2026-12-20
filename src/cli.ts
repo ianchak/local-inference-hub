@@ -9,6 +9,9 @@ export class CliFailure extends Error {
   readonly usage?:UsageReport;
   constructor(message:string,usage?:UsageReport){super(message);this.usage=usage;}
 }
+export class CliTerminationUncertain extends Error {
+  constructor(){super('CLI termination could not be confirmed');}
+}
 export type Runner = (request: JobRequest, config: CliConfig, cwd: string, signal: AbortSignal) => Promise<Result>;
 
 export function invocation(req: JobRequest, config: CliConfig) {
@@ -25,16 +28,23 @@ function childEnv(config: CliConfig) {
   return Object.fromEntries(Object.entries(process.env).filter(([k,v])=>allowed.has(k.toUpperCase()) && v !== undefined));
 }
 
-function terminate(child: ChildProcess) {
-  if (!child.pid) return;
+async function terminate(child: ChildProcess):Promise<boolean> {
+  if (!child.pid) return false;
+  const fallback=()=>{try{child.kill('SIGKILL');}catch{/* uncertain termination */}};
   if (process.platform === 'win32') {
-    // Use fixed executable/arguments; never interpolate prompts into a shell.
-    const killer = spawn(join(process.env.SystemRoot ?? 'C:\\Windows','System32','taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {windowsHide:true, stdio:'ignore', shell:false});
-    killer.on('error', () => child.kill());
-    killer.on('exit',code=>{if(code!==0 && child.exitCode===null)child.kill();});
-  } else {
-    try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+    // A taskkill failure may leave descendants even when a root-only kill
+    // succeeds. Report uncertainty rather than releasing the workspace lock.
+    return new Promise<boolean>(resolve=>{
+      try{
+        const killer = spawn(join(process.env.SystemRoot ?? 'C:\\Windows','System32','taskkill.exe'), ['/PID', String(child.pid), '/T', '/F'], {windowsHide:true, stdio:'ignore', shell:false});
+        killer.unref();
+        killer.once('error',()=>{fallback();resolve(false);});
+        killer.once('exit',code=>{if(code!==0)fallback();resolve(code===0);});
+      }catch{fallback();resolve(false);}
+    });
   }
+  try{process.kill(-child.pid,'SIGKILL');return true;}
+  catch{fallback();return false;}
 }
 
 export function parseCodex(stdout: string): Result {
@@ -64,8 +74,19 @@ export const runCli: Runner = (req, config, cwd, signal) => new Promise((resolve
   if (signal.aborted) { reject(new Error('Cancelled')); return; }
   const {executable,args} = invocation(req,config);
   let stdout = '', bytes = 0, problem: Error | undefined;
-  let terminating=false;
-  const stop=()=>{if(!terminating){terminating=true;terminate(child);}};
+  let terminating=false,killDeadline:NodeJS.Timeout|undefined,killConfirmation:Promise<boolean>|undefined;
+  const stop=()=>{
+    if(terminating)return;
+    terminating=true;
+    // A descendant can inherit the pipes, or the OS may refuse a tree kill.
+    // Do not wait forever, and never treat an unconfirmed termination as safe.
+    killDeadline=setTimeout(()=>{
+      signal.removeEventListener('abort',abort);
+      reject(new CliTerminationUncertain());
+      child.stdin.destroy();child.stdout.destroy();child.stderr.destroy();child.unref();
+    },8000);
+    killConfirmation=terminate(child).catch(()=>false);
+  };
   const decode = new StringDecoder('utf8');
   const child = spawn(executable, args, {cwd, env:childEnv(config), shell:false, windowsHide:true, detached:process.platform !== 'win32', stdio:['pipe','pipe','pipe']});
   const abort = () => { problem = new Error('Cancelled or timed out'); stop(); };
@@ -79,9 +100,11 @@ export const runCli: Runner = (req, config, cwd, signal) => new Promise((resolve
   // Drain stderr, but do not expose potentially sensitive diagnostics to clients.
   child.stderr.resume();
   child.stdin.on('error',()=>{});
-  child.once('error',()=>{signal.removeEventListener('abort',abort);reject(new Error('CLI launch failed; check executable and worker account'));});
-  child.once('close',(code)=>{
+  child.once('error',()=>{clearTimeout(killDeadline);signal.removeEventListener('abort',abort);reject(new Error('CLI launch failed; check executable and worker account'));});
+  child.once('close',async(code)=>{
     signal.removeEventListener('abort',abort);
+    if(terminating){const confirmed=await killConfirmation;clearTimeout(killDeadline);reject(confirmed?problem??new Error('CLI stopped'):new CliTerminationUncertain());return;}
+    clearTimeout(killDeadline);
     if (problem) {reject(problem);return;}
     try {
       const result=(req.provider==='codex'?parseCodex:parseClaude)(stdout+decode.end());

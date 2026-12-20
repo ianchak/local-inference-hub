@@ -48,14 +48,14 @@ export function registerDashboard(app:FastifyInstance,config:{origin:string;sess
       .header('permissions-policy','camera=(), microphone=(), geolocation=()');
     let host:URL;
     try{host=new URL((secure?'https:':'http:')+'//'+req.headers.host);}catch{throw new HttpError(403,'Invalid dashboard host');}
-    if(host.host!==publicOrigin.host)throw new HttpError(403,'Invalid dashboard host');
+    if(host.host!==publicOrigin.host||host.username||host.password||host.pathname!=='/'||host.search||host.hash||req.headers.host?.includes('@'))throw new HttpError(403,'Invalid dashboard host');
     if(!secure&&!localHosts.has(publicOrigin.hostname))throw new HttpError(403,'Unencrypted dashboard is loopback-only');
     if(req.headers['sec-fetch-site']==='cross-site'&&req.routeOptions.url?.startsWith('/dashboard/api/'))throw new HttpError(403,'Cross-site dashboard API requests are blocked');
   }
   function origin(req:FastifyRequest){
     try{
       const expected=publicOrigin.origin;
-      if(typeof req.headers.origin!=='string'||new URL(req.headers.origin).origin!==expected)throw new Error();
+      if(typeof req.headers.origin!=='string'||req.headers.origin!==expected)throw new Error();
     }catch{throw new HttpError(403,'Same-origin dashboard request required');}
   }
   function session(req:FastifyRequest):Session{

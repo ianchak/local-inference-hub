@@ -53,6 +53,8 @@ export function hubClient(config:DashboardSettings,fetcher:typeof fetch=fetch):D
 export function makeDashboard(input:DashboardSettings,opts:{fetcher?:typeof fetch;assets?:string;logger?:boolean}={}){
   const config=settings.parse(input);
   const app=Fastify({logger:opts.logger===false?false:{redact:['req.headers.authorization','req.headers.cookie','res.headers["set-cookie"]']},logController:new LogController({disableRequestLogging:true}),bodyLimit:8192,requestTimeout:20_000});
+  app.server.headersTimeout=10_000;
+  app.server.maxConnections=128;
   app.addHook('onRequest',async(_,reply)=>{reply.header('cache-control','no-store').header('x-content-type-options','nosniff');});
   app.setErrorHandler((e,req,reply)=>{
     const code=typeof e==='object'&&e!==null&&'statusCode' in e?e.statusCode:undefined;

@@ -1,5 +1,15 @@
 # Changelog
 
+## Security and reliability hardening (0.4.x)
+
+- Migrate ledger schema to v2 and retain idempotency tombstones after pruning job results; expired retries fail closed.
+- Serialize nested CLI workspaces, recheck directory identity before dispatch, and pause all CLI routes if process-tree cancellation cannot be confirmed.
+- Harden database file identity, permissions and verified backup publishing; run periodic retention maintenance even when idle.
+- Retain metered reservations for ambiguous, missing or zero-cost usage, validate nested function/response shapes, and safely aggregate large telemetry.
+- Preserve emergency admin availability during worker throttling, normalize literal source IPs, tighten dashboard origin checks, and bound HTTP connections/headers.
+- Verify release tags and registry/GitHub artifact integrity, pin GitHub Actions, and add adversarial regression tests.
+- Upgrade note: take a verified backup before starting the new worker; older releases cannot read schema v2.
+
 ## Automatic release series
 
 - Every successful main push builds and tests a distinct npm package, publishes via GitHub OIDC, and creates a tagged GitHub release with the identical tarball. Failed runs cannot release; reruns verify immutable artifact integrity.

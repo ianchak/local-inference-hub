@@ -38,3 +38,18 @@ Dashboard container runs without root, capabilities, CLI credentials, SQLite or 
 ## v0.3.1 adversarial regression review
 
 Tested pause/resume during queued work, route-specific ceilings and insufficient reservation balance, deceptive HTTP-200 errors, multiline and failed SSE, rollover maintenance rollback, implausible usage, path-reserved IDs and incompatible dashboard upstream responses. The browser test additionally disconnects the hub, checks stale-data protection, supplies an incompatible response, and verifies recovery. Actual provider/OS/network acceptance remains required.
+
+
+## Security and reliability follow-up (0.4.x)
+
+| Risk | Mitigation |
+|---|---|
+| Duplicate workspace mutation after result eviction | Schema v2 stores idempotency tombstones for the ledger retention period, independent of stored result size/count; expired results return HTTP 409 |
+| Concurrent overlapping or replaced workspace directories | Ancestor/descendant locking across CLI providers, canonical path and directory identity checked again before dispatch |
+| Ambiguous cancellation or orphaned processes | Bounded kill confirmation; unhealthy gateway and durable CLI pause on uncertainty; close event streams during shutdown |
+| Alternate ledger paths or partial backups | Canonical parent paths, rejection of symlinks/hard links, private file creation and exclusive publication of integrity-checked backup |
+| Ambiguous metered responses and invalid nested request shapes | Conservative settlement, nondecreasing final usage validation, stricter text/function request contract and safe aggregation of large telemetry |
+| Control plane unavailable under worker traffic | Independent admin request allowance, explicit 503 unhealthy status, bounded HTTP connections and header deadlines |
+| Build and release artifact substitution | Pin Actions by commit, discard checkout credentials, verify registry digest, release source tag and downloaded GitHub asset |
+
+The schema migration is automatic and intentionally prevents downgrade to pre-v2 workers. Existing keys already pruned by an older release cannot be reconstructed. Back up first. CLI cancellation is not an OS job object; detached processes, directory replacement after dispatch and filesystem access beyond the intended workspace still require a dedicated user/VM and target-system acceptance. This remains a single-operator trusted-LAN service, not a multi-tenant security boundary.

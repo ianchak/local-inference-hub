@@ -1,12 +1,12 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, chmodSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdirSync, chmodSync, lstatSync, realpathSync, openSync, closeSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { budgetPolicy, type BudgetPolicy, type Config } from './config.ts';
 import { HttpError } from './errors.ts';
 
 export type UsageReport={inputTokens?:number;outputTokens?:number;cachedInputTokens?:number;costUsd?:number};
-export type Charge={usage?:UsageReport;chargeUsd?:number;outcome:string;kind?:'estimated'|'reported'|'reserved'|'none'};
+export type Charge={usage?:UsageReport;chargeUsd?:number;outcome:string;kind?:'estimated'|'reported'|'reserved'|'none';uncertain?:boolean};
 type Reservation={id:string;provider:string;route:string;billing:BudgetPolicy['billing'];reserved_micros:number;state:string};
 type Aggregate={requests:number;completed:number;failed:number;pending:number;inputTokens:number;outputTokens:number;cachedInputTokens:number;reportedCostMicros:number;rateLimited:number;chargedMicros:number;reservedMicros:number;unknown:number};
 type JobRecord={id:string;view:string;request_hash:string|null;idempotency_key:string|null};
@@ -21,6 +21,26 @@ const token=(n:unknown)=>validTokenCount(n)?n:0;
 const validMoney=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1_000_000_000;
 const iso=()=>new Date().toISOString();
 
+// SQLite uses filenames for its sidecars and our exclusive owner lock. Reject
+// alternate file names for the same inode and canonicalize directory aliases.
+function regularPrivateFile(path:string,create=false){
+  if(create){
+    try{closeSync(openSync(path,'wx',0o600));}
+    catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;}
+  }
+  const stat=lstatSync(path,{throwIfNoEntry:false});
+  if(!stat)return;
+  if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)throw new Error('Ledger files must be regular files without symbolic or hard links');
+  if(process.platform!=='win32')chmodSync(path,0o600);
+}
+function ledgerPath(path:string){
+  const absolute=resolve(path);
+  mkdirSync(dirname(absolute),{recursive:true,mode:0o700});
+  const canonical=join(realpathSync.native(dirname(absolute)),basename(absolute));
+  for(const name of [canonical,canonical+'-wal',canonical+'-shm',canonical+'-journal',canonical+'.lock.sqlite',canonical+'.lock.sqlite-journal'])regularPrivateFile(name);
+  return canonical;
+}
+
 export class Usage {
   readonly db!:DatabaseSync;
   private lock?:DatabaseSync;
@@ -31,17 +51,19 @@ export class Usage {
   constructor(config:Config,path=config.databasePath){
     this.config=config;
     if(path!==':memory:'){
-      path=resolve(path);mkdirSync(dirname(path),{recursive:true,mode:0o700});
+      path=ledgerPath(path);
+      regularPrivateFile(path+'.lock.sqlite',true);
       this.lock=new DatabaseSync(path+'.lock.sqlite');
       try{this.lock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE;');}
       catch{this.lock.close();throw new Error('Another gateway instance owns this database');}
     }
     try{
+      if(path!==':memory:')regularPrivateFile(path,true);
       this.db=new DatabaseSync(path);
-      if(path!==':memory:'&&process.platform!=='win32')chmodSync(path,0o600);
       const version=Number(this.db.prepare('PRAGMA user_version').get()?.user_version??0);
-      if(version>1)throw new Error('Database schema is newer than this gateway');
+      if(version>2)throw new Error('Database schema is newer than this gateway');
       this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+        BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS reservations(
           id TEXT PRIMARY KEY, provider TEXT NOT NULL, route TEXT NOT NULL, billing TEXT NOT NULL,
           admitted_at TEXT NOT NULL, state TEXT NOT NULL, reserved_micros INTEGER NOT NULL,
@@ -52,16 +74,22 @@ export class Usage {
         CREATE INDEX IF NOT EXISTS reservation_provider_period ON reservations(provider,admitted_at);
         CREATE INDEX IF NOT EXISTS reservation_route_period ON reservations(route,admitted_at);
         CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY REFERENCES reservations(id), view TEXT NOT NULL, updated_at TEXT NOT NULL, request_hash TEXT, idempotency_key TEXT UNIQUE);
+        CREATE TABLE IF NOT EXISTS job_idempotency(
+          key TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE REFERENCES reservations(id) ON DELETE CASCADE,
+          request_hash TEXT NOT NULL
+        );
+        INSERT OR IGNORE INTO job_idempotency(key,id,request_hash)
+          SELECT idempotency_key,id,request_hash FROM jobs WHERE idempotency_key IS NOT NULL AND request_hash IS NOT NULL;
         CREATE TABLE IF NOT EXISTS budget_overrides(provider TEXT PRIMARY KEY, policy TEXT NOT NULL, updated_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS cost_audit(id INTEGER PRIMARY KEY,reservation_id TEXT NOT NULL,old_micros INTEGER NOT NULL,new_micros INTEGER NOT NULL,reason TEXT NOT NULL,changed_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS budget_audit(id INTEGER PRIMARY KEY,provider TEXT NOT NULL,old_policy TEXT NOT NULL,new_policy TEXT NOT NULL,changed_at TEXT NOT NULL);
-        PRAGMA user_version=1;`);
+        PRAGMA user_version=2; COMMIT;`);
       for(const [id,p] of Object.entries(config.budgets)){
         if(this.db.prepare('SELECT 1 FROM reservations WHERE provider=? AND billing<>? LIMIT 1').get(id,p.billing))throw new Error('A budget provider billing type cannot change; configure a new ID');
         this.policy(id);
       }
       this.recover();
-      this.maintenance();
+      this.maintain();
     }catch(error){try{this.db?.close();}catch{}this.lock?.close();throw error;}
   }
   transaction<T>(fn:()=>T):T {
@@ -95,8 +123,8 @@ export class Usage {
       coalesce(sum(CASE WHEN state='settled' AND outcome<>'succeeded' THEN 1 ELSE 0 END),0) failed,
       coalesce(sum(state<>'settled'),0) pending, coalesce(sum(outcome='upstream_rate_limited'),0) rateLimited,
       coalesce(sum(input_tokens),0) inputTokens, coalesce(sum(output_tokens),0) outputTokens,
-      coalesce(sum(cached_tokens),0) cachedInputTokens, coalesce(sum(reported_micros),0) reportedCostMicros,
-      coalesce(sum(charged_micros),0) chargedMicros,
+      coalesce(sum(cached_tokens),0) cachedInputTokens, total(reported_micros) reportedCostMicros,
+      total(charged_micros) chargedMicros,
       coalesce(sum(CASE WHEN state<>'settled' THEN reserved_micros ELSE 0 END),0) reservedMicros,
       coalesce(sum(cost_kind='reserved'),0) unknown
       FROM reservations WHERE ${field}=? AND admitted_at>=?${provider?' AND provider=?':''}`);
@@ -140,7 +168,7 @@ export class Usage {
     const reported=validMoney(charge.usage?.costUsd)?toMicros(charge.usage.costUsd):0;
     const known=validMoney(charge.chargeUsd);
     const knownMicros=known?toMicros(charge.chargeUsd!):0;
-    const complete=charge.outcome==='succeeded'&&known;
+    const complete=charge.outcome==='succeeded'&&known&&knownMicros>0&&!charge.uncertain;
     const chargeMicros=row.billing==='metered'&&started?(complete?knownMicros:Math.max(knownMicros,row.reserved_micros)):0;
     const kind=row.billing==='metered'&&started?(complete||knownMicros>row.reserved_micros?charge.kind??'estimated':'reserved'):'none';
     this.db.prepare(`UPDATE reservations SET state='settled',outcome=?,charged_micros=?,cost_kind=?,input_tokens=?,
@@ -148,6 +176,7 @@ export class Usage {
   }
   insertJob(id:string,view:object,hash:string|null,key:string|null){
     this.db.prepare('INSERT INTO jobs(id,view,updated_at,request_hash,idempotency_key) VALUES(?,?,?,?,?)').run(id,JSON.stringify(view),iso(),hash,key);
+    if(key!==null&&hash!==null)this.db.prepare('INSERT INTO job_idempotency(key,id,request_hash) VALUES(?,?,?)').run(key,id,hash);
   }
   saveJob(id:string,view:object){this.db.prepare('UPDATE jobs SET view=?,updated_at=? WHERE id=?').run(JSON.stringify(view),iso(),id);}
   listJobs(status:'all'|'active'|'queued'|'running'|'succeeded'|'failed'|'cancelled'|'timed_out'|'interrupted'='all',limit=100){
@@ -162,7 +191,8 @@ export class Usage {
     return this.db.prepare(sql).all(...(status==='all'||status==='active'?[]:[status]),limit).map(r=>({...r}));
   }
   job(id:string):JobRecord|undefined{return this.db.prepare('SELECT * FROM jobs WHERE id=?').get(id) as unknown as JobRecord|undefined;}
-  byKey(key:string):JobRecord|undefined{return this.db.prepare('SELECT * FROM jobs WHERE idempotency_key=?').get(key) as unknown as JobRecord|undefined;}
+  byKey(key:string):{id:string;request_hash:string;view:string|null}|undefined{return this.db.prepare('SELECT k.id,k.request_hash,j.view FROM job_idempotency k LEFT JOIN jobs j ON j.id=k.id WHERE k.key=?').get(key) as unknown as {id:string;request_hash:string;view:string|null}|undefined;}
+  maintain(){if(this.healthy&&!this.closed&&this.maintainedDay!==iso().slice(0,10))this.transaction(()=>this.maintenance());}
   private maintenance(){
     const day=iso().slice(0,10);
     if(day===this.maintainedDay)return;
@@ -201,10 +231,11 @@ export class Usage {
   snapshot(){
     const now=iso(),day=now.slice(0,10),month=now.slice(0,7);
     const providers=Object.keys(this.config.budgets).map(id=>{
-      const policy=this.policy(id),daily=this.publicAggregate(this.aggregate('provider',id,day)),monthly=this.publicAggregate(this.aggregate('provider',id,month));
-      const remaining=(a:typeof daily,cap?:number)=>cap===undefined?null:Math.max(0,USD(capMicros(cap)-toMicros(a.chargedUsd)-toMicros(a.reservedUsd)));
-      const overrun=(a:typeof daily,cap?:number)=>cap===undefined?null:Math.max(0,USD(toMicros(a.chargedUsd)+toMicros(a.reservedUsd)-capMicros(cap)));
-      return {id,policy,daily,monthly,overrun:{dailyUsd:overrun(daily,policy.dailyUsd),monthlyUsd:overrun(monthly,policy.monthlyUsd)},remaining:{dailyRequests:Math.max(0,policy.dailyRequests-daily.requests),monthlyRequests:Math.max(0,policy.monthlyRequests-monthly.requests),dailyUsd:remaining(daily,policy.dailyUsd),monthlyUsd:remaining(monthly,policy.monthlyUsd)}};
+      const policy=this.policy(id),d=this.aggregate('provider',id,day),m=this.aggregate('provider',id,month);
+      const daily=this.publicAggregate(d),monthly=this.publicAggregate(m);
+      const remaining=(a:Aggregate,cap?:number)=>cap===undefined?null:Math.max(0,USD(capMicros(cap)-a.chargedMicros-a.reservedMicros));
+      const overrun=(a:Aggregate,cap?:number)=>cap===undefined?null:Math.max(0,USD(a.chargedMicros+a.reservedMicros-capMicros(cap)));
+      return {id,policy,daily,monthly,overrun:{dailyUsd:overrun(d,policy.dailyUsd),monthlyUsd:overrun(m,policy.monthlyUsd)},remaining:{dailyRequests:Math.max(0,policy.dailyRequests-daily.requests),monthlyRequests:Math.max(0,policy.monthlyRequests-monthly.requests),dailyUsd:remaining(d,policy.dailyUsd),monthlyUsd:remaining(m,policy.monthlyUsd)}};
     });
     const routes=this.db.prepare('SELECT DISTINCT route,provider FROM reservations WHERE admitted_at>=?').all(month) as unknown as {route:string;provider:string}[];
     return {dayUtc:day,monthUtc:month,providers,routes:routes.map(r=>({...r,daily:this.publicAggregate(this.aggregate('route',r.route,day,r.provider)),monthly:this.publicAggregate(this.aggregate('route',r.route,month,r.provider))})),note:'Costs are estimated, provider-reported nominal, or conservatively reserved, not invoices. Subscription balances are not available. Unknown metered runs retain reserved cost.'};
@@ -230,7 +261,7 @@ export class Usage {
     const since=new Date(Date.now()-30*86400000).toISOString().slice(0,10);
     const rows=this.db.prepare(`SELECT substr(admitted_at,1,10) dayUtc,provider,count(*) requests,
       sum(input_tokens) inputTokens,sum(output_tokens) outputTokens,sum(cached_tokens) cachedInputTokens,
-      sum(charged_micros) chargedMicros,sum(reported_micros) reportedMicros,
+      total(charged_micros) chargedMicros,total(reported_micros) reportedMicros,
       sum(CASE WHEN state<>'settled' THEN reserved_micros ELSE 0 END) reservedMicros,
       sum(state='settled' AND outcome<>'succeeded') failed
       FROM reservations WHERE admitted_at>=? GROUP BY dayUtc,provider ORDER BY dayUtc,provider`).all(since) as unknown as {dayUtc:string;provider:string;requests:number;inputTokens:number;outputTokens:number;cachedInputTokens:number;chargedMicros:number;reportedMicros:number;reservedMicros:number;failed:number}[];

@@ -35,7 +35,7 @@ Set `NODE_EXTRA_CA_CERTS` to the trusted gateway CA PEM in the environment **bef
 
 ## Upgrades and backups
 
-Run `local-inference-hub backup` (optional explicit new output filename) from the worker directory before upgrading. Keep the same private state directory after stopping the worker, install the new version, review migration notes, and restart. A global npm upgrade never deletes the user state directory. See [budget operations](budgets.md) for reconciliation and backup precautions.
+Run `local-inference-hub backup` (optional explicit new output filename) from the worker directory before upgrading. Keep the same private state directory after stopping the worker, install the new version, review migration notes, and restart. Schema v2 migrates the ledger on startup, preserving still-retained legacy idempotency keys independently of result pruning. Older workers cannot open the migrated database. Take a verified backup before upgrading and do not restore an older ledger until subsequent spend and workspace operations have been reconciled. A global npm upgrade never deletes the user state directory. See [budget operations](budgets.md) for reconciliation and backup precautions.
 
 ## Maintainer release procedure
 
