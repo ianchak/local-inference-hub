@@ -1,5 +1,12 @@
 # Changelog
 
+## Deployment and CLI compatibility follow-up (0.4.x)
+
+- Complete end-to-end Windows, provider, TLS, firewall, Docker and orchestration setup guides with exact commands.
+- Preserve official Claude subscription authentication with safe/restricted mode; use bare mode only for explicitly API-billed jobs. Disable hooks and configure an empty strict MCP list, subject to managed policy.
+- Extend release registry propagation verification and improve diagnostics.
+- Exercise real cross-platform CLI identity, authentication selection, failure and descendant cancellation with fixture subprocesses, plus Docker credential failure and network outage recovery.
+
 ## Security and reliability hardening (0.4.x)
 
 - Migrate ledger schema to v2 and retain idempotency tombstones after pruning job results; expired retries fail closed.

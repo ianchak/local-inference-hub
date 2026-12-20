@@ -21,6 +21,19 @@ test('CLI invocation never places prompt in arguments; model is selected separat
   assert(!cmd.args.includes('& whoami'));assert(cmd.args.includes('read-only'));assert(cmd.args.includes('example'));
   const claude=invocation({provider:'claude',task:'test',project:'game',mode:'read-only'},config.cli.claude!);
   assert(claude.args.includes('--restricted'));assert(claude.args.includes('--tools'));
+  assert(claude.args.includes('--safe-mode'));assert(!claude.args.includes('--bare'));
+  assert.equal(claude.args[claude.args.indexOf('--tools')+1],'');
+  assert.equal(claude.args[claude.args.indexOf('--settings')+1],'{"disableAllHooks":true}');
+  assert(claude.args.includes('--strict-mcp-config'));
+  assert.equal(claude.args[claude.args.indexOf('--mcp-config')+1],'{"mcpServers":{}}');
+  assert(!claude.args.includes('--max-budget-usd'));
+});
+test('metered Claude uses bare API authentication and a reservation cap, not subscription mode',()=>{
+  const config={...fakeConfig().cli.claude!,authEnv:['ANTHROPIC_API_KEY'],reservationUsd:0.25};
+  const claude=invocation({provider:'claude',task:'test',project:'game',mode:'read-only'},config);
+  assert(claude.args.includes('--bare'));assert(!claude.args.includes('--safe-mode'));
+  assert.equal(claude.args[claude.args.indexOf('--max-budget-usd')+1],'0.25');
+  assert(claude.args.includes('--restricted'));assert(claude.args.includes('--strict-mcp-config'));
 });
 test('strict completion parsing',()=>{
   assert.deepEqual(parseCodex('{"type":"item.completed","item":{"type":"agent_message","text":"hello"}}\n{"type":"turn.completed","usage":{"input_tokens":3,"output_tokens":4}}'),{text:'hello',usage:{inputTokens:3,outputTokens:4}});
@@ -81,4 +94,68 @@ test('streaming inference forwards SSE',async()=>{
   try{const response=await app.inject({method:'POST',url:'/v1/chat/completions',headers,payload:{model:'local',stream:true,messages:[{role:'user',content:'hi'}]}});
     assert.equal(response.statusCode,200);assert(response.body.includes('[DONE]'));
   }finally{await app.close();}
+});
+
+// Exercise the real child process boundary on both CI operating systems.
+test('Claude subprocess keeps its worker identity and workspace, filters secrets and chooses auth mode',async()=>{
+  const {mkdtempSync,rmSync,realpathSync}=await import('node:fs');
+  const {tmpdir,homedir,userInfo}=await import('node:os');
+  const {join}=await import('node:path');
+  const dir=mkdtempSync(join(tmpdir(),'hub worker identity '));
+  const env={GATEWAY_TOKEN:'fixture-worker',GATEWAY_ADMIN_TOKEN:'fixture-admin',GATEWAY_DASHBOARD_TOKEN:'fixture-dashboard',OPENAI_API_KEY:'fixture-other-provider',ANTHROPIC_API_KEY:'fixture-metered'};
+  const before=Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]]));
+  Object.assign(process.env,env);
+  try{
+    const config={...fakeConfig().cli.claude!,prefixArgs:[resolve('test/worker-cli-fixture.mjs'),'inspect']};
+    const req={provider:'claude' as const,project:'game',mode:'read-only' as const,task:'a literal prompt & 日本語',model:'example'};
+    for(const metered of [false,true]){
+      const result=await runCli(req,{...config,authEnv:metered?['ANTHROPIC_API_KEY']:[],...(metered?{reservationUsd:0.25}:{})},dir,new AbortController().signal);
+      const actual=JSON.parse(result.text);
+      assert.equal(actual.prompt,req.task);assert.equal(realpathSync(actual.cwd),realpathSync(dir));
+      assert.equal(actual.user,userInfo().username);assert.equal(actual.home,homedir());
+      assert.equal(actual.model,'example');assert.equal(actual.tools,'');
+      assert.equal(actual.safeMode,!metered);assert.equal(actual.bare,metered);assert.equal(actual.apiKeyPresent,metered);
+      assert.equal(actual.gatewayKeyPresent,false);assert.equal(actual.unrelatedKeyPresent,false);
+      assert.equal(result.usage?.costUsd,0.02);
+    }
+  }finally{
+    for(const [key,value] of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;
+    rmSync(dir,{recursive:true,force:true});
+  }
+});
+test('real CLI failures never return a success and preserve available usage without leaking diagnostics',async()=>{
+  const config=fakeConfig().cli.claude!;
+  const req={provider:'claude' as const,project:'game',mode:'read-only' as const,task:'test'};
+  for(const mode of ['bad-json','provider-error','nonzero']){
+    await assert.rejects(runCli(req,{...config,prefixArgs:[resolve('test/worker-cli-fixture.mjs'),mode]},process.cwd(),new AbortController().signal),error=>{
+      assert(error instanceof Error);assert(!error.message.includes('sensitive fixture error'));
+      if(mode!=='bad-json')assert.equal((error as import('../src/cli.ts').CliFailure).usage?.costUsd,0.02);
+      return true;
+    });
+  }
+});
+test('real cancellation terminates child and descendant work before releasing the workspace', {timeout:20_000},async()=>{
+  const {mkdtempSync,rmSync,existsSync,readFileSync,statSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+  const dir=mkdtempSync(join(tmpdir(),'hub cancellation '));
+  const controller=new AbortController();const marker=join(dir,'child.json'),heartbeat=join(dir,'heartbeat');
+  const run=runCli({provider:'codex',task:'never completes',project:'game',mode:'read-only'},{...fakeConfig().cli.codex!,prefixArgs:[resolve('test/worker-cli-fixture.mjs'),'tree']},dir,controller.signal);
+  // Observe rejection immediately to avoid unhandled failures during polling.
+  const outcome=run.then(()=>null,error=>error);
+  let confirmed=false;
+  try{
+    for(let i=0;i<100&&(!existsSync(marker)||!existsSync(heartbeat));i++)await sleep(50);
+    assert(existsSync(marker)&&existsSync(heartbeat),'fixture process tree did not start');
+    const first=statSync(heartbeat).size;await sleep(200);assert(statSync(heartbeat).size>first);
+    controller.abort();const error=await outcome;
+    assert(error instanceof Error);assert.equal(error.message,'Cancelled or timed out');
+    const settled=statSync(heartbeat).size;await sleep(350);assert.equal(statSync(heartbeat).size,settled,'descendant continued work after cancellation');confirmed=true;
+  }finally{
+    controller.abort();await outcome;
+    if(!confirmed&&existsSync(marker)){
+      const pids=JSON.parse(readFileSync(marker,'utf8'));
+      for(const pid of [pids.child,pids.root])try{process.kill(pid,'SIGKILL');}catch{/* exited */}
+    }
+    rmSync(dir,{recursive:true,force:true});
+  }
 });

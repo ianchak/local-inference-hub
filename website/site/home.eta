@@ -24,7 +24,7 @@
     <div class="section-title"><h2>Start building</h2><p>Deploy a gateway, integrate your agents, and stay in control of usage.</p></div>
     <div class="guide-grid">
       <% for (const [title, href, desc] of [
-        ['Install the package','/docs/installation','Install from npm and initialize a private worker configuration.'],
+        ['Complete installation','/docs/installation','Follow the full Windows worker, provider, network and Docker setup.'],
         ['Gateway API','/docs/gateway','Route inference requests and submit, monitor or cancel jobs.'],
         ['Docker dashboard','/docs/dashboard','Monitor running jobs, usage and budget limits from your browser.'],
         ['Usage and budgets','/docs/budgets','Understand request ceilings, spend reservations and reconciliation.'],

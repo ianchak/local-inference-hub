@@ -4,8 +4,8 @@ This is a community roadmap, not a release commitment. Discuss major features in
 
 ## Reliability and deployment
 
-- Improve deterministic tests for provider failures, process interruption, Windows service identity, and Docker networking.
-- Publish documented upgrade/rollback and backup recovery workflows.
+- **In progress:** deterministic reliability coverage for provider failures, process cancellation (including descendant work), worker identity and environment filtering, and Docker TLS/credential failure and restart recovery. Actual installed-CLI compatibility and unattended Windows credentials still need target-host acceptance.
+- **Initial guide published:** upgrade, verified backup inspection and rollback/recovery precautions; add a repeatable restore acceptance drill in a disposable environment.
 - Expand CLI version compatibility tests using officially supported interfaces.
 
 ## Cost and observability

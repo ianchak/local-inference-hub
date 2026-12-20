@@ -55,3 +55,29 @@ start
 status="$(curl -sS -o "$tmp/rejected.json" -w '%{http_code}' -b "$tmp/cookies" http://localhost:8788/dashboard/api/snapshot)"
 test "$status" = 502
 jq -e '.error.message | contains("TLS trust")' "$tmp/rejected.json"
+
+# A wrong scoped token must be rejected; restoring the verified credential must recover.
+export HUB_URL=https://worker-ci.invalid:18787
+sudo sh -c 'printf "%s\n" "ci-wrong-dashboard-token-for-test-only-0000" > "$1"' _ "$DASHBOARD_TOKEN_FILE"
+start
+status="$(curl -sS -o "$tmp/rejected.json" -w '%{http_code}' -b "$tmp/cookies" http://localhost:8788/dashboard/api/snapshot)"
+test "$status" = 502
+jq -e '.error.message | contains("credentials and IP allowlist")' "$tmp/rejected.json"
+sudo sh -c 'printf "%s\n" "ci-dashboard-hub-token-for-test-only-00000" > "$1"' _ "$DASHBOARD_TOKEN_FILE"
+start
+curl -fsS -b "$tmp/cookies" http://localhost:8788/dashboard/api/snapshot | jq -e '.healthy == true'
+# Simulate a network outage without restarting the dashboard. It must remain healthy
+# locally, reject remote snapshots, and recover when the worker returns.
+kill "$fixture_pid"
+wait "$fixture_pid" || true
+fixture_pid=''
+status="$(curl -sS -o "$tmp/rejected.json" -w '%{http_code}' -b "$tmp/cookies" http://localhost:8788/dashboard/api/snapshot)"
+test "$status" = 502
+curl -fsS http://localhost:8788/healthz >/dev/null
+node test/docker-tls-fixture.mjs &
+fixture_pid=$!
+for i in {1..15}; do
+  if curl -fsS -b "$tmp/cookies" http://localhost:8788/dashboard/api/snapshot > "$tmp/recovered.json"; then break; fi
+  sleep 1
+done
+jq -e '.healthy == true and .usage.note == "TLS fixture"' "$tmp/recovered.json"

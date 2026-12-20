@@ -40,3 +40,21 @@ test('responsive mobile docs navigation and search', async ({page})=>{
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).not.toBeVisible();
 });
+
+
+test('setup guides expose real commands and navigate without horizontal document overflow',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(base+'/docs/windows');
+  await expect(page.getByRole('heading',{name:'Windows worker: step-by-step installation'})).toBeVisible();
+  const article=page.locator('article.prose');
+  for(const command of ['local-inference-hub.cmd init','codex login','claude auth login','openssl','New-NetFirewallRule','Register-ScheduledTask','--cacert']){
+    await expect(article).toContainText(command);
+  }
+  expect(await page.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await page.goto(base+'/docs/providers');
+  await expect(page.locator('article.prose')).toContainText('llama-server.exe');
+  await page.goto(base+'/docs/dashboard');
+  await expect(page.locator('article.prose')).toContainText('docker compose --env-file .env.dashboard -f compose.dashboard.yaml up -d --build');
+  await page.goto(base+'/docs/hermes');
+  await expect(page.locator('article.prose')).toContainText('Idempotency-Key');
+});
