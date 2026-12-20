@@ -102,12 +102,12 @@ Endpoints require the worker or admin bearer token, except those explicitly mark
 
 | Method and path | Description |
 |---|---|
-| GET /health | Gateway liveness, ledger health and queue counts |
+| GET /health | Gateway liveness, ledger health and queue counts (503 if degraded or closing) |
 | GET /health/ready | At least one configured route with local budget remaining; no live auth probe |
 | GET /v1/providers | Configured route/budget status |
 | GET /v1/models | Enabled inference aliases (not CLI agents) |
 | POST /v1/chat/completions | Validated request to a configured upstream; reservation ID response header |
-| POST /v1/jobs | Submit job, HTTP 202; reused idempotency key returns 200 |
+| POST /v1/jobs | Submit job, HTTP 202; retained identical job returns 200; conflicting/expired result returns 409 |
 | GET /v1/jobs | List recent job metadata, optional status and limit |
 | GET /v1/dashboard/snapshot | Dashboard token only: provider usage, history, job metadata, workload counts |
 | PUT /v1/dashboard/budgets/:id | Dashboard token only: audited budget update with expected policy |
@@ -181,9 +181,9 @@ This is a trusted-LAN single-tenant service, **not an internet-facing or multi-t
 
 Gateway dollar limits are strict **admission limits based on local estimated/reserved costs**, not a guarantee of billed spend. Cloud prices, tokenization, provider-side fees, CLI budget check granularity and other clients can differ. Use official provider billing controls or prepaid limits and verify invoices. Subscription vendors do not expose a reliable remaining allowance through these CLIs; subscription routes use request budgets and report available token/nominal-cost telemetry, not actual subscription credits or billing. Disable automatic paid overage on subscription accounts. Do not expose subscription-backed access to other users or evade provider limits.
 
-A crash may leave an external process or workspace effect. Interrupted running CLI providers are automatically paused on startup: verify no orphaned agent remains and inspect the worktree before unpausing. An interrupted or failed metered request retains its reservation unless a higher known estimate exists or an authorized operator reconciles verified cost.
+A crash may leave an external process or workspace effect. An unconfirmed process-tree cancellation quarantines the worker and persistently pauses all enabled CLI budgets until reviewed. Nested workspaces serialize and queued directory identity is rechecked before dispatch, but these checks are not OS-level filesystem/process containment. Interrupted running CLI providers are automatically paused on startup: verify no orphaned agent remains and inspect the worktree before unpausing. An interrupted or failed metered request retains its reservation unless a higher known estimate exists or an authorized operator reconciles verified cost.
 
-Job results and idempotency keys are bounded by count/age; expired keys cannot deduplicate later submissions. Ledger retention defaults to 365 days; time periods are UTC admission dates, not provider invoice cycles. No exactly-once execution, per-agent ACL, automatic vendor billing reconciliation, or subscription quota introspection.
+Job results are bounded by count/age. Idempotency tombstones survive result pruning for the ledger retention period (365 days by default); a replay with an expired result returns HTTP 409 with `error.type: "job_result_expired"`, rather than executing again. Keys already pruned before the schema v2 upgrade cannot be recovered. Back up the database before upgrading; schema v2 cannot be opened by the older worker. Ledger retention defaults to 365 days; time periods are UTC admission dates, not provider invoice cycles. No exactly-once execution, per-agent ACL, automatic vendor billing reconciliation, or subscription quota introspection.
 
 
 ## Join the project

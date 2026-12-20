@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
+import { isIP } from 'node:net';
 import { z } from 'zod';
 
 const money=z.number().finite().min(0).max(1_000_000);
@@ -21,6 +22,16 @@ export const pricingSchema=z.object({inputUsdPerMillion:money,outputUsdPerMillio
 const envName = z.string().regex(/^[A-Z_][A-Z0-9_]*$/i);
 const safeId = z.string().regex(/^[a-zA-Z0-9._-]{1,80}$/).refine(id=>id!=='.'&&id!=='..','Path-reserved identifiers are not allowed');
 const absolute = z.string().refine(isAbsolute, 'Use an absolute local path');
+const modelId=safeId.refine(id=>!id.startsWith('-'),'CLI model identifiers cannot begin with a flag');
+export function normalizeIp(address:string){
+  if(isIP(address)===4)return address;
+  if(isIP(address)!==6||address.includes('%'))return undefined;
+  const ip=new URL('http://['+address+']/').hostname.slice(1,-1);
+  const mapped=/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip);
+  if(mapped){const hi=parseInt(mapped[1],16),lo=parseInt(mapped[2],16);return [hi>>8,hi&255,lo>>8,lo&255].join('.');}
+  return ip;
+}
+const allowedIp=z.string().refine(address=>normalizeIp(address)!==undefined,'Use a literal IPv4/IPv6 address, not a DNS name or CIDR').transform(address=>normalizeIp(address)!);
 const cli = z.object({
   enabled: z.boolean().default(false),
   budgetProvider:safeId.optional(),
@@ -28,8 +39,8 @@ const cli = z.object({
   executable: absolute,
   prefixArgs: z.array(z.string()).max(10).default([]),
   authEnv: z.array(envName).max(5).default([]),
-  models: z.array(safeId).default([]),
-  defaultModel: safeId.optional(),
+  models: z.array(modelId).default([]),
+  defaultModel: modelId.optional(),
   allowWorkspaceWrite: z.boolean().default(false),
   dailyJobLimit: z.number().int().min(1).max(1000).default(20)
 }).strict();
@@ -50,7 +61,7 @@ const model = z.object({
 export const configSchema = z.object({
   host: z.string().default('127.0.0.1'),
   port: z.number().int().min(1).max(65535).default(8787),
-  allowedIps: z.array(z.string()).default([]),
+  allowedIps: z.array(allowedIp).default([]),
   allowInsecureLanHttp: z.boolean().default(false),
   tls: z.object({ keyFile: absolute, certFile: absolute }).optional(),
   tokenEnv: envName.refine(n=>/^GATEWAY_/i.test(n)).default('GATEWAY_TOKEN'),
@@ -120,7 +131,7 @@ export const jobSchema = z.object({
   task: z.string().trim().min(1).max(100_000),
   project: safeId,
   mode: z.enum(['read-only', 'workspace-write']).default('read-only'),
-  model: safeId.optional(),
+  model: modelId.optional(),
   timeout: z.number().int().min(1).max(7200).optional()
 }).strict();
 export type JobRequest = z.infer<typeof jobSchema>;
