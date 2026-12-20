@@ -50,7 +50,7 @@ test('setup guides expose real commands and navigate without horizontal document
   for(const command of ['local-inference-hub.cmd init','codex login','claude auth login','openssl','New-NetFirewallRule','Register-ScheduledTask','--cacert']){
     await expect(article).toContainText(command);
   }
-  expect(await page.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  expect(await page.locator('html').evaluate((el: {scrollWidth:number;clientWidth:number})=>el.scrollWidth<=el.clientWidth)).toBe(true);
   await page.goto(base+'/docs/providers');
   await expect(page.locator('article.prose')).toContainText('llama-server.exe');
   await page.goto(base+'/docs/dashboard');
