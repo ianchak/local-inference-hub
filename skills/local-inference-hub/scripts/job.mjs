@@ -3,6 +3,7 @@
 // that is signed in on the worker. Needs Node.js 18 or newer and nothing else.
 //
 //   node job.mjs [--state <state directory>] <codex|claude|auto> "<task>"
+//   node job.mjs claude:sonnet "<task>"      a model that the hub allows for this source
 //
 // On another machine, set GATEWAY_TOKEN (the worker token) and HUB_SOCKET (the socket of the server connection) or
 // HUB_URL (https://..., with NODE_EXTRA_CA_CERTS for a private CA) instead of --state.
@@ -17,9 +18,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const args = process.argv.slice(2), option = args.indexOf('--state');
 const state = option < 0 ? join(homedir(), 'local-inference-hub-state') : args.splice(option, 2)[1];
-const [wanted, task] = args;
+const [source, task] = args, [wanted, model] = (source ?? '').split(':');
 if (!wanted || !task || args.length > 2) {
-  console.error('Usage: node job.mjs [--state <state directory>] <codex|claude|auto> "<task>"');
+  console.error('Usage: node job.mjs [--state <state directory>] <codex|claude|auto>[:<model>] "<task>"');
   process.exit(2);
 }
 
@@ -55,10 +56,10 @@ try {
   const sources = (await call('GET', '/v1/providers')).providers.filter(source => source.route === 'cli');
   const used = source => Math.max(0, ...(source.plan?.limits ?? []).filter(limit => limit.stopsJobs).map(limit => limit.usedPercent));
   const free = sources.filter(source => source.available && (wanted === 'auto' || source.id === wanted));
-  const source = free.sort((a, b) => used(a) - used(b) || b.routeDailyRequestsRemaining - a.routeDailyRequestsRemaining)[0];
-  if (!source) throw new Error('No source can take the job now (' + (sources.map(entry => entry.id + ': ' + entry.status).join(', ') || 'none is enabled') + ')');
+  const chosen = free.sort((a, b) => used(a) - used(b) || b.routeDailyRequestsRemaining - a.routeDailyRequestsRemaining)[0];
+  if (!chosen) throw new Error('No source can take the job now (' + (sources.map(entry => entry.id + ': ' + entry.status).join(', ') || 'none is enabled') + ')');
   // With the same key a repeated request returns the same job instead of a second one.
-  let job = await call('POST', '/v1/jobs', { provider: source.id, project: process.env.HUB_PROJECT ?? 'sandbox', task }, randomUUID());
+  let job = await call('POST', '/v1/jobs', { provider: chosen.id, project: process.env.HUB_PROJECT ?? 'sandbox', task, ...(model ? { model } : {}) }, randomUUID());
   for (let wait = 300, missed = 0; ['queued', 'running'].includes(job.status); wait = Math.min(wait * 1.5, 2000)) {
     await sleep(wait);
     // The job goes on without us, so a lost answer or a busy hub is no reason to give up at once.

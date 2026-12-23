@@ -69,6 +69,22 @@ async function gateway(usage:Partial<Record<Provider,PlanUsage>>){
   const finished=async(id:string)=>{for(let i=0;i<200;i++){const job=(await app.inject({url:'/v1/jobs/'+id,headers})).json();if(!['queued','running'].includes(job.status))return job;await sleep(10);}assert.fail('the job did not end');};
   return {app,asked,ran,providers,submit,finished};
 }
+test('a CLI route says which models a job may ask for, and an API route does not',async()=>{
+  const c=config();c.cli.claude!.models=['sonnet','opus'];c.cli.claude!.defaultModel='sonnet';
+  const asked:(string|undefined)[]=[],app=await makeServer(c,{token,dashboardToken,databasePath:':memory:',logger:false,signIn:async()=>true,planUsage:async()=>undefined,runner:async request=>{asked.push(request.model);return {text:'done'};}});
+  try{
+    const routes=(await app.inject({url:'/v1/providers',headers})).json().providers,route=(id:string)=>routes.find((r:{id:string})=>r.id===id);
+    assert.deepEqual([route('claude').models,route('claude').defaultModel],[['sonnet','opus'],'sonnet']);
+    assert.deepEqual([route('codex').models,route('codex').defaultModel],[[],null]);
+    const submit=(model:string)=>app.inject({method:'POST',url:'/v1/jobs',headers,payload:{provider:'claude',project:'game',task:'hello',model}});
+    const {id}=(await submit('opus')).json();
+    for(let i=0;i<100&&!asked.length;i++)await sleep(10);
+    assert.deepEqual([asked,(await app.inject({url:'/v1/jobs/'+id,headers})).json().model],[['opus'],'opus']);
+    assert.equal((await submit('haiku')).json().error.message,'Model is not allowlisted');
+    const snapshot=dashboardSnapshot.parse((await app.inject({url:'/v1/dashboard/snapshot',headers:{authorization:'Bearer '+dashboardToken}})).json());
+    assert.deepEqual(snapshot.providers.find(r=>r.id==='claude')!.models,['sonnet','opus']);
+  }finally{await app.close();}
+});
 test('a full plan makes its source unavailable and takes no job; the others go on',async()=>{
   const g=await gateway({codex:plan(39),claude:plan(100,{},{resetsAt:new Date(Date.now()+3_600_000).toISOString()})});
   try{

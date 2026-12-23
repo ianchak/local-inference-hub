@@ -23,7 +23,7 @@
 | `dailyJobLimit` | `20` | Jobs a day for this route, 1 to 1000. In the file only |
 | `answerOnly` | `false`; `true` after `init` | Codex without its file, command, web, app and image tools. Claude jobs never have tools |
 | `allowWorkspaceWrite` | `false` | Codex may change files in the workspace. Not together with `answerOnly`, and only for a disposable Git worktree |
-| `models` | `[]` | Model names a job may ask for. Empty: the program's default only |
+| `models` | `[]` | Model names a job may ask for, for example `sonnet` and `opus` for Claude Code. Empty: the program's default only. Clients see them in `GET /v1/providers`. The program checks a name, so send one job per model |
 | `defaultModel` | none | One of `models`, used when a job names none |
 | `authEnv` | `[]` | Leave it empty to use the signed-in plan |
 | `reservationUsd` | none | Only for Claude with an API key |

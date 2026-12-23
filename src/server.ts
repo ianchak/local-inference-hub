@@ -134,7 +134,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
         (b.policy.billing==='metered'&&((b.remaining.dailyUsd!==null&&b.remaining.dailyUsd<minReserve)||(b.remaining.monthlyUsd!==null&&b.remaining.monthlyUsd<minReserve)||usage.hasUnsettledPriorDay(budgetId)));
       const refused=route==='cli'?cliStatus.state(id as Provider):undefined;
       const status=!usage.healthy?'ledger_unavailable':b.policy.paused?'paused':exhausted?'budget_exhausted':!configured?'missing_configuration':refused??'configured';
-      return {id,route,budgetProvider:budgetId,billing:b.policy.billing,status,routeDailyRequestsRemaining:routeRemaining,available:status==='configured',...(route==='cli'?{plan:cliStatus.plan(id as Provider)??null}:{})};
+      return {id,route,budgetProvider:budgetId,billing:b.policy.billing,status,routeDailyRequestsRemaining:routeRemaining,available:status==='configured',...(route==='cli'?{plan:cliStatus.plan(id as Provider)??null,models:config.cli[id as Provider]!.models,defaultModel:config.cli[id as Provider]!.defaultModel??null}:{})};
     };
     return [
       ...Object.entries(config.cli).filter(([,p])=>p.enabled).map(([id,p])=>describe(id,'cli',p.budgetProvider??id,available(p.executable)&&p.authEnv.every(n=>!!process.env[n]),p.dailyJobLimit,p.reservationUsd??0)),

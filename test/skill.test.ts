@@ -133,9 +133,12 @@ const job=(env:Record<string,string>,...args:string[])=>new Promise<{code:number
   done({code:typeof error?.code==='number'?error.code:error?-1:0,out,err});
 }));
 test('client: sends a job, waits and prints only the answer; auto takes the plan that is used least',async()=>{
-  const m=await machine(({config})=>{config.cli.codex.prefixArgs=[fixture,'limited'];});
+  const m=await machine(({config})=>{config.cli.codex.prefixArgs=[fixture,'limited'];config.cli.claude.models=['sonnet'];});
   try{
     assert.deepEqual(await job({},'--state',m.directory,'claude','hello there'),{code:0,out:'hello there\n',err:''});
+    // A model by name, where the route allows it.
+    assert.equal((await job({},'--state',m.directory,'claude:sonnet','with a model')).out,'with a model\n');
+    has((await job({},'--state',m.directory,'claude:other','hello')).err,/Model is not allowlisted/);
     await job({},'--state',m.directory,'claude','so that both plans are known');
     // Codex is at its limit.
     assert.equal((await job({},'--state',m.directory,'auto','who answers?')).code,0);

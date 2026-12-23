@@ -203,7 +203,8 @@ else {
     const limits = plan ? '; plan used: ' + plan.limits.map(limit => limit.name + ' ' + Math.round(limit.usedPercent) + '%').join(', ') + ', jobs stop at ' + plan.stopsAt + '%' : '';
     const back = plan?.limits.filter(limit => limit.stopsJobs && limit.resetsAt && limit.usedPercent >= plan.stopsAt).map(limit => limit.resetsAt).sort().at(-1);
     const interrupted = jobs.some(job => job.provider === route.id && job.status === 'interrupted');
-    if (route.available) ok(name + ': available, ' + left + ' more today' + limits);
+    const models = route.models?.length ? '; jobs may ask for ' + route.models.join(', ') : '';
+    if (route.available) ok(name + ': available, ' + left + ' more today' + limits + models);
     else if (explained.has(route.id) && ['signed_out', 'missing_configuration'].includes(route.status)) note(name + ': ' + route.status + ', see above');
     else if (route.status === 'paused') problem(name + ': paused' + (interrupted ? ', and one of its jobs was interrupted. The hub pauses a provider when it was stopped hard during a job' : ''),
       (interrupted ? 'make sure that no old ' + route.id + ' process still runs and nothing in the workspace is half done, then ' : 'if nobody paused it on purpose, ') + 'resume it in the dashboard or with PUT /v1/budgets/' + route.budgetProvider + ' (references/operations.md)');

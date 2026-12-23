@@ -1,5 +1,10 @@
 # Changelog
 
+## Models per program (0.4.x)
+
+- Say in `GET /v1/providers` which models a job may ask Codex and Claude Code for (`models`, `defaultModel`), so that clients can choose one. The dashboard shows them in a provider's details.
+- Take a model in the skill's example client: `job.mjs claude:sonnet "..."`.
+
 ## Skill for agents (0.4.x)
 
 - Add a skill for Claude Code, Codex, Cursor and other agents: `npx skills add ianchak/local-inference-hub`. It covers setup on Linux, macOS and Windows, every configuration key, the server connection, the API, operation, and each message of the hub.
