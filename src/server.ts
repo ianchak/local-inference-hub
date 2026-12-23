@@ -3,10 +3,12 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
 import { z } from 'zod';
-import { type Config, type BudgetPolicy, jobSchema, budgetLimits, budgetPolicy, normalizeIp } from './config.ts';
+import { type Config, type BudgetPolicy, type Provider, jobSchema, budgetLimits, budgetPolicy, normalizeIp } from './config.ts';
 import { readConnection, type ConnectionStatus } from './connection-status.ts';
 import { type Runner } from './cli.ts';
 import { Jobs } from './jobs.ts';
+import { CliStatus, type SignInProbe } from './cli-status.ts';
+import { type UsageProbe } from './plan-usage.ts';
 import { HttpError } from './errors.ts';
 import { Usage, type UsageReport } from './usage.ts';
 import { parseUsage, estimateCost, quote, SseUsage } from './inference.ts';
@@ -22,7 +24,7 @@ const chatSchema=z.object({
 }).strict();
 const err=(status:number,message:string)=>new HttpError(status,message);
 function take<T>(parsed:z.ZodSafeParseResult<T>):T {if(!parsed.success)throw err(400,'Invalid request: '+parsed.error.issues.map(i=>i.path.join('.')+': '+i.message).join('; '));return parsed.data;}
-export async function makeServer(config:Config,opts:{token?:string;runner?:Runner;fetcher?:typeof fetch;logger?:boolean;adminToken?:string;databasePath?:string;dashboardToken?:string;connection?:()=>ConnectionStatus|null}={}):Promise<FastifyInstance>{
+export async function makeServer(config:Config,opts:{token?:string;runner?:Runner;fetcher?:typeof fetch;logger?:boolean;adminToken?:string;databasePath?:string;dashboardToken?:string;connection?:()=>ConnectionStatus|null;signIn?:SignInProbe;planUsage?:UsageProbe}={}):Promise<FastifyInstance>{
   const token=opts.token??process.env[config.tokenEnv];
   if(!token || token.length<32)throw new Error('Provide a gateway bearer token of at least 32 characters');
   const adminToken=opts.adminToken??process.env[config.adminTokenEnv];
@@ -37,7 +39,9 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   // imposing a socket idle timeout on legitimate long-running SSE responses.
   app.server.headersTimeout=10_000;
   app.server.maxConnections=256;
-  const usage=new Usage(config,opts.databasePath),jobs=new Jobs(config,usage,opts.runner);
+  // A replaced runner has no CLI whose sign-in could be asked.
+  const cliStatus=new CliStatus(config,opts.signIn??(opts.runner?async()=>undefined:undefined),opts.planUsage??(opts.runner?async()=>undefined:undefined));
+  const usage=new Usage(config,opts.databasePath),jobs=new Jobs(config,usage,opts.runner,cliStatus);
   const maintain=()=>{try{usage.maintain();}catch{app.log.error('Ledger maintenance failed; new work is disabled');}};
   const maintenanceTimer=setInterval(maintain,60*60*1000);maintenanceTimer.unref();
   const expected=digest('Bearer '+token);
@@ -128,16 +132,18 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
       const minReserve=b.policy.billing==='metered'?Math.max(0.000001,Math.ceil(reserveFloor*1_000_000-1e-8)/1_000_000):0;
       const exhausted=b.remaining.dailyRequests===0||b.remaining.monthlyRequests===0||routeRemaining===0||
         (b.policy.billing==='metered'&&((b.remaining.dailyUsd!==null&&b.remaining.dailyUsd<minReserve)||(b.remaining.monthlyUsd!==null&&b.remaining.monthlyUsd<minReserve)||usage.hasUnsettledPriorDay(budgetId)));
-      const status=!usage.healthy?'ledger_unavailable':b.policy.paused?'paused':exhausted?'budget_exhausted':configured?'configured':'missing_configuration';
-      return {id,route,budgetProvider:budgetId,billing:b.policy.billing,status,routeDailyRequestsRemaining:routeRemaining,available:status==='configured'};
+      const refused=route==='cli'?cliStatus.state(id as Provider):undefined;
+      const status=!usage.healthy?'ledger_unavailable':b.policy.paused?'paused':exhausted?'budget_exhausted':!configured?'missing_configuration':refused??'configured';
+      return {id,route,budgetProvider:budgetId,billing:b.policy.billing,status,routeDailyRequestsRemaining:routeRemaining,available:status==='configured',...(route==='cli'?{plan:cliStatus.plan(id as Provider)??null}:{})};
     };
     return [
       ...Object.entries(config.cli).filter(([,p])=>p.enabled).map(([id,p])=>describe(id,'cli',p.budgetProvider??id,available(p.executable)&&p.authEnv.every(n=>!!process.env[n]),p.dailyJobLimit,p.reservationUsd??0)),
       ...Object.entries(config.models).filter(([,m])=>m.enabled).map(([id,m])=>describe(id,'api',m.budgetProvider!,!m.apiKeyEnv||!!process.env[m.apiKeyEnv],m.dailyRequestLimit,m.reservationUsd))
     ];
   };
-  app.get('/v1/providers',async()=>({providers:providers(),note:'Configuration and local budget readiness only; no provider auth/credit probes'}));
+  app.get('/v1/providers',async()=>{await cliStatus.refresh();return {providers:providers(),note:'Configuration, local budgets, CLI sign-in and plan usage as the CLIs report it. API routes are not probed'};});
   app.get('/health/ready',async(_,reply)=>{
+    await cliStatus.refresh();
     const routes=providers(),ready=!closing&&usage.healthy&&routes.some(p=>p.available);
     return reply.code(ready?200:503).send({status:ready?'ready':'not_ready',providers:routes});
   });
@@ -149,6 +155,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
     if(closing||!usage.healthy)throw err(503,'Gateway is shutting down or ledger unavailable');
     const key=req.headers['idempotency-key'];
     if(Array.isArray(key))throw err(400,'Invalid Idempotency-Key');
+    await cliStatus.refresh();
     const submitted=jobs.submit(take(jobSchema.safeParse(req.body)),key);
     return reply.code(submitted.replayed?200:202).send(submitted.job);
   });
@@ -240,6 +247,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
     }catch(e){if(!usage.healthy)throw err(503,'Usage ledger unavailable');finish(false,undefined,e instanceof HttpError&&e.status===429?'upstream_rate_limited':controller.signal.aborted?'interrupted':'failed');if(e instanceof HttpError)throw e;throw err(controller.signal.aborted?504:502,controller.signal.aborted?'Upstream request timed out or disconnected':'Upstream inference unavailable');}
   });
   app.get('/v1/dashboard/snapshot',async()=>{
+    await cliStatus.refresh();
     const snapshot=usage.snapshot();
     return {generatedAt:new Date().toISOString(),usage:snapshot,history:usage.history(),providers:providers(snapshot.providers),jobs:usage.listJobs('all',Math.min(config.maxRetained,200)),activeJobs:usage.listJobs('active',config.maxQueued+config.maxRetained),stats:{...jobs.stats(),inferenceRunning:activeInference},connection:connection(),healthy:usage.healthy,closing};
   });

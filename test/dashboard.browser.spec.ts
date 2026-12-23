@@ -11,6 +11,8 @@ let hub:FastifyInstance,dashboard:FastifyInstance;
 let finishJob!:()=>void;
 let upstreamMode:'healthy'|'offline'|'incompatible'='healthy';
 let connection:ConnectionStatus|null=null;
+// What the test wants the hub to say about a CLI, on top of its own answer.
+let routes:Record<string,object>={};
 test.beforeAll(async()=>{
   const wait=new Promise<void>(r=>{finishJob=r;});
   hub=await makeServer(configSchema.parse({budgets:{
@@ -26,7 +28,8 @@ test.beforeAll(async()=>{
     if(upstreamMode==='offline')throw new Error('test network disconnect');
     if(upstreamMode==='incompatible')return Response.json({status:'ok'});
     const url=new URL(String(input)),r=await hub.inject({url:url.pathname,method:init?.method==='PUT'?'PUT':'GET',headers:Object.fromEntries(new Headers(init?.headers)),...(init?.body?{payload:String(init.body)}:{})});
-    return new Response(r.body,{status:r.statusCode,headers:{'content-type':'application/json'}});
+    const body=url.pathname==='/v1/dashboard/snapshot'?JSON.stringify({...r.json(),providers:r.json().providers.map((p:{id:string})=>({...p,...routes[p.id]}))}):r.body;
+    return new Response(body,{status:r.statusCode,headers:{'content-type':'application/json'}});
   }});
   await dashboard.listen({host:'127.0.0.1',port:8789});
 });
@@ -92,6 +95,40 @@ test('the server connection: its state and duration, where it leads, reconnects 
     const widths=await page.evaluate<{client:number;scroll:number}>('({client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth})');
     expect(widths.scroll).toBeLessThanOrEqual(widths.client+1);
   }finally{connection=null;}
+});
+
+test('plan usage: how full each subscription is, when a limit resets, and where jobs stop',async({page},info)=>{
+  const at=(minutes:number)=>new Date(Date.now()+minutes*60_000).toISOString();
+  try{
+    routes={codex:{plan:{limits:[{name:'Week',usedPercent:39,resetsAt:at(3*24*60),stopsJobs:true}],stopsAt:100,paidBeyond:false,checkedAt:at(-2)}},
+      claude:{status:'plan_limit',available:false,plan:{limits:[{name:'Session',usedPercent:24,resetsAt:at(100),stopsJobs:true},{name:'Week',usedPercent:96,resetsAt:at(2*24*60),stopsJobs:true},{name:'Week (Large)',usedPercent:3,resetsAt:null,stopsJobs:false}],stopsAt:95,paidBeyond:true,checkedAt:at(-2)}}};
+    await page.setViewportSize({width:1440,height:1000});
+    await page.goto(origin+'/dashboard/');
+    await page.getByLabel('Dashboard password').fill(password);
+    await page.getByRole('button',{name:'Sign in'}).click();
+    const block=(name:string)=>page.locator('.provider-block').filter({hasText:name}),codex=block('Codex'),claude=block('Claude Code');
+    await expect(codex).toContainText('Week39% used');
+    await expect(codex).not.toContainText('Resets');
+    await expect(claude).toContainText('Plan limit reached');
+    await expect(claude).toContainText('Session24% used');
+    await expect(claude).toContainText('Week96% used');
+    await expect(claude.getByText('Resets',{exact:false})).toHaveCount(1);
+    await expect(claude.getByRole('progressbar',{name:'Plan used: Week'})).toHaveAttribute('aria-valuenow','96');
+    await expect(claude).not.toContainText('Week (Large)');
+    await claude.getByRole('button',{name:'details',exact:false}).click();
+    for(const text of ['Week (Large)3% used','for one model only',/as Claude Code reports it, 2m \d+s ago\. Jobs stop at 95%, before this plan goes on with paid usage\./])await expect(claude).toContainText(text);
+    await page.locator('#providers').screenshot({path:info.outputPath('plan.png')});
+    await page.setViewportSize({width:390,height:844});
+    await expect(page.locator('.sidebar')).not.toBeInViewport();
+    await page.locator('#providers').screenshot({path:info.outputPath('mobile.png')});
+    const widths=await page.evaluate<{client:number;scroll:number}>('({client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth})');
+    expect(widths.scroll).toBeLessThanOrEqual(widths.client+1);
+    // An older worker says nothing about the plan.
+    routes={codex:{plan:undefined}};
+    await page.setViewportSize({width:1440,height:1000});
+    await page.getByRole('button',{name:'Refresh',exact:true}).click();
+    await expect(codex).toContainText('Plan usage unknown');
+  }finally{routes={};}
 });
 
 test('stale or incompatible upstream data preserves previous snapshot and disables edits until recovery',async({page},info)=>{

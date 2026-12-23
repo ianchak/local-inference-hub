@@ -87,7 +87,7 @@ Reference: [Hermes provider configuration](https://hermesagent.com/docs/user-gui
 
 ## Budget-aware routing and retries
 
-Use GET /v1/providers and GET /v1/budgets before selecting a route. HTTP 429 with `error.type: "budget_exceeded"` means the gateway rejected admission, not that vendor quota necessarily ran out. Other 429 responses may reflect upstream throttling or local concurrency. Treat 503 as unavailable; avoid infinite retry loops. A request dispatched upstream and then failing can still consume budget.
+Use GET /v1/providers and GET /v1/budgets before selecting a route. HTTP 429 with `error.type: "budget_exceeded"` means the gateway rejected admission, not that vendor quota necessarily ran out; `cli_plan_limit` means that the subscription's plan is used up, and `plan` in `/v1/providers` says when it resets. Other 429 responses may reflect upstream throttling or local concurrency. Treat 503 as unavailable; avoid infinite retry loops. A request dispatched upstream and then failing can still consume budget.
 
 Set `Idempotency-Key` to a stable operation ID for each job (required for write jobs); re-use exactly the same payload on transport retry. An identical retained job returns HTTP 200 without another dispatch. A conflicting request returns 409. If the result has been pruned but its ledger tombstone is retained, an identical retry also returns 409 (`job_result_expired`) and does not execute. Do not retry with a new key just to bypass this safeguard; inspect the operation state. Poll persisted results; interrupted jobs require operator review, not automatic replay. Job IDs survive worker restarts until configured retention removes them.
 

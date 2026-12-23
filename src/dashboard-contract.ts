@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { budgetPolicy } from './config.ts';
 import { connectionStatus } from './connection-status.ts';
+import { planUsage } from './plan-limits.ts';
 
 const nonnegative=z.number().finite().nonnegative();
 const count=nonnegative.int();
@@ -15,7 +16,9 @@ const amounts=z.object({dailyUsd:nonnegative.nullable(),monthlyUsd:nonnegative.n
 const provider=z.object({id,policy:budgetPolicy,daily:aggregate,monthly:aggregate,overrun:amounts,
   remaining:amounts.extend({dailyRequests:count,monthlyRequests:count})});
 const route=z.object({id,route:z.enum(['cli','api']),budgetProvider:id,billing:z.enum(['local','metered','subscription']),
-  status:z.string(),available:z.boolean(),routeDailyRequestsRemaining:count.optional()});
+  status:z.string(),available:z.boolean(),routeDailyRequestsRemaining:count.optional(),
+  // How full the plan of a subscription CLI is; null while unknown, absent from an older worker.
+  plan:planUsage.nullable().optional()});
 const job=z.object({id:z.string().min(1).max(128),provider:z.string(),project:z.string(),model:z.string().nullable(),mode:z.string(),
   status:z.enum(['queued','running','succeeded','failed','cancelled','timed_out','interrupted']),createdAt:time,startedAt:time.nullable(),finishedAt:time.nullable(),updatedAt:time});
 const history=z.object({dayUtc:date,provider:id,requests:count,inputTokens:count,outputTokens:count,cachedInputTokens:count,chargedUsd:nonnegative,reportedCostUsd:nonnegative,reservedUsd:nonnegative,failed:count});

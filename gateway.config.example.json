@@ -19,6 +19,7 @@
       "executable": "C:\\Path\\To\\codex.exe",
       "models": [],
       "allowWorkspaceWrite": false,
+      "answerOnly": true,
       "dailyJobLimit": 20,
       "budgetProvider": "codex"
     },

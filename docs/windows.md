@@ -88,6 +88,7 @@ Edit `gateway.config.json` in a text editor. Keep the existing fields and budget
       "executable": "C:\\actual\\path\\to\\codex.exe",
       "models": [],
       "allowWorkspaceWrite": false,
+      "answerOnly": true,
       "dailyJobLimit": 5,
       "budgetProvider": "codex"
     },
@@ -111,7 +112,7 @@ If using the npm JS entry point instead, replace the Codex `executable` and add 
 }
 ```
 
-Use actual paths; leave `models: []` for the provider's default or explicitly allowlist specific model identifiers. Enable just one route initially, leave `host` as `127.0.0.1`, and keep `allowedIps: []`. Set the subscription request allowance in `budgets`; the template values are examples, not provider credits. See [provider configuration](providers.md) for llama.cpp, API-paid models, and optional additional workspace aliases.
+Keep `answerOnly: true` unless jobs must read the workspace and this account can read nothing private. Use actual paths; leave `models: []` for the provider's default or explicitly allowlist specific model identifiers. Enable just one route initially, leave `host` as `127.0.0.1`, and keep `allowedIps: []`. Set the subscription request allowance in `budgets`; the template values are examples, not provider credits. See [provider configuration](providers.md) for llama.cpp, API-paid models, and optional additional workspace aliases.
 
 Start the worker in the same private state directory:
 

@@ -17,7 +17,38 @@ CLI jobs are not exposed as chat-completion models. The two interfaces have diff
 
 Install and sign in using the commands in [Windows setup](windows.md). On Linux or macOS, use the official provider installers and `command -v codex` / `command -v claude` to discover their paths. Set absolute executable paths in `cli`, `enabled: true`, and the corresponding `budgetProvider`. Keep `authEnv: []` for subscription routes, even if an API key happens to be set in your shell. Set `models: []` to use the CLI default, or supply an explicit list of permitted model IDs (for example `models: ["your-valid-model-id"]`, replacing the placeholder). An optional `defaultModel` must appear in that list.
 
-Claude subscription jobs use `--safe-mode --restricted` with hooks disabled, strict empty MCP config, no session persistence, no built-in tools and one turn. Bare mode ignores the subscription login, so it is used only for the separate API-billed route. Current Claude-managed policy can still apply and must be trusted. Codex read-only is the default; explicit workspace-write is supported only with Codex and requires a stable idempotency key. Verify each supported flag on your installed official version, and run a real smoke test with the intended worker account before automating.
+Claude subscription jobs use `--safe-mode --restricted` with hooks disabled, strict empty MCP config, no session persistence, no built-in tools and one turn. Bare mode ignores the subscription login, so it is used only for the separate API-billed route. Current Claude-managed policy can still apply and must be trusted. Codex read-only is the default; explicit workspace-write is supported only with Codex and requires a stable idempotency key.
+
+**Answer-only Codex.** `"answerOnly": true` starts Codex without its file, command, web, app, image and sub-agent tools (Codex 0.180 or later). Use it whenever the worker runs under an account that can read private files: read-only mode limits writing, not reading. It cannot be combined with `allowWorkspaceWrite`. Codex refuses to start on a tool switch it does not know, so check the route after a Codex upgrade.
+
+**Turning a source on and off.** Pause or resume a provider in the dashboard; it applies at once and survives a restart. `GET /v1/providers` tells clients what is available now, including whether a subscription CLI is signed in. Verify each supported flag on your installed official version, and run a real smoke test with the intended worker account before automating.
+
+## Plan limits of Codex and Claude
+
+The hub asks each subscription CLI how full its plan is: Claude Code with its `/usage` command, Codex through `codex app-server`. No model runs for this, and it does not count against the plan. The dashboard shows the answer, and `GET /v1/providers` returns it as `plan`:
+
+```json
+{
+  "id": "claude", "route": "cli", "status": "configured", "available": true,
+  "plan": {
+    "limits": [
+      { "name": "Session", "usedPercent": 24, "resetsAt": "2026-03-18T21:00:00.000Z", "stopsJobs": true },
+      { "name": "Week", "usedPercent": 82, "resetsAt": "2026-03-20T15:00:00.000Z", "stopsJobs": true }
+    ],
+    "stopsAt": 100,
+    "paidBeyond": false,
+    "checkedAt": "2026-03-18T14:02:11.000Z"
+  }
+}
+```
+
+- **At 100% the route stops** (`stopsAt`). Its status becomes `plan_limit`, it is not `available`, and a job gets HTTP 429 with `error.type: "cli_plan_limit"`. It is back when the limit resets.
+- **A plan that goes on with paid usage stops at 95%** (`paidBeyond`: extra usage in Claude, credits in Codex). The numbers are rounded and a little old, so 100% could already cost money.
+- **A limit for one model only** is shown with `stopsJobs: false` and does not stop the route.
+- **How old the numbers are:** up to 10 minutes. The hub asks when somebody looks, after a job, and right before a job if a plan is at least half full and the last answer is older than 5 minutes, or 1 minute from 80%.
+- **`plan: null`** means that the CLI has not answered yet, cannot say, or gave its last answer more than an hour ago. The route then works within its request budget. If the CLI itself refuses a job at its limit, the route stops for 15 minutes.
+
+Everything else that uses the same account counts too, so keep your request budgets. The CLIs also name the account and describe your sessions in their answers; the hub keeps only the numbers above.
 
 ## Configure a local llama.cpp model
 
