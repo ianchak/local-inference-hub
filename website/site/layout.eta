@@ -2,7 +2,7 @@
 <%
 const nav = [
   ['Get started', [['Installation','/docs/installation'],['Provider setup','/docs/providers'],['Gateway and API','/docs/gateway']]],
-  ['Deploy', [['Windows worker','/docs/windows'],['Docker dashboard','/docs/dashboard'],['Hermes integration','/docs/hermes']]],
+  ['Deploy', [['Windows worker','/docs/windows'],['Connect a server','/docs/connect'],['Docker dashboard','/docs/dashboard'],['Hermes integration','/docs/hermes']]],
   ['Operate', [['Usage and budgets','/docs/budgets'],['Production readiness','/docs/production'],['Security policy','/docs/security']]],
   ['Community', [['Contributing','/docs/contributing'],['Roadmap','/docs/roadmap'],['Changelog','/docs/changelog'],['Code of conduct','/docs/code-of-conduct'],['MIT license','/docs/license']]]
 ];
@@ -14,7 +14,7 @@ const normalized = stati.page.url.replace(/\/$/,'');
       <% for (const [label, href] of items) { %><a<% if (normalized === href.replace(/\/$/,'')) { %> aria-current="page"<% } %> href="<%= stati.url(href) %>"><%= label %></a><% } %>
     </div><% } %>
   </nav></details></aside>
-  <main id="main" class="doc-main"><div class="breadcrumb"><a href="<%= stati.url('/') %>">Home</a><span> / </span><span><%= stati.page.title %></span></div><% if (["/docs/gateway","/docs/budgets","/docs/dashboard"].includes(normalized)) { %><%~ stati.include("/partials/system-flow", { section: normalized }) %><% } %><article class="prose"><%~ stati.content %></article>
+  <main id="main" class="doc-main"><div class="breadcrumb"><a href="<%= stati.url('/') %>">Home</a><span> / </span><span><%= stati.page.title %></span></div><% if (["/docs/gateway","/docs/connect","/docs/budgets","/docs/dashboard"].includes(normalized)) { %><%~ stati.include("/partials/system-flow", { section: normalized }) %><% } %><article class="prose"><%~ stati.content %></article>
     <div class="doc-bottom"><a href="https://github.com/ianchak/local-inference-hub/discussions">Ask a question ↗</a><a href="https://github.com/ianchak/local-inference-hub/issues/new/choose">Report an issue ↗</a></div>
   </main>
 <% if (stati.page.toc?.length) { %><aside class="toc" aria-label="On this page"><h2>On this page</h2><nav><% for (const entry of stati.page.toc.filter(e => e.level === 2 || e.level === 3)) { %><a class="<%= stati.propValue({ 'toc-sub': entry.level === 3 }) %>" href="<%= `#${entry.id}` %>"><%= entry.text %></a><% } %></nav></aside><% } %>

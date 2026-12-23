@@ -50,6 +50,7 @@ Tested pause/resume during queued work, route-specific ceilings and insufficient
 | Alternate ledger paths or partial backups | Canonical parent paths, rejection of symlinks/hard links, private file creation and exclusive publication of integrity-checked backup |
 | Ambiguous metered responses and invalid nested request shapes | Conservative settlement, nondecreasing final usage validation, stricter text/function request contract and safe aggregation of large telemetry |
 | Control plane unavailable under worker traffic | Independent admin request allowance, explicit 503 unhealthy status, bounded HTTP connections and header deadlines |
+| A stolen connection key, or an SSH rule wider than intended | The account of a [server connection](connect.md) can place one socket and nothing else, from one address; the effective sshd configuration is checked before use, and CI tries the key against a real OpenSSH server |
 | Build and release artifact substitution | Pin Actions by commit, discard checkout credentials, verify registry digest, release source tag and downloaded GitHub asset |
 
 The schema migration is automatic and intentionally prevents downgrade to pre-v2 workers. Existing keys already pruned by an older release cannot be reconstructed. Back up first. CLI cancellation is not an OS job object; detached processes, directory replacement after dispatch and filesystem access beyond the intended workspace still require a dedicated user/VM and target-system acceptance. This remains a single-operator trusted-LAN service, not a multi-tenant security boundary.

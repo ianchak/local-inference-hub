@@ -9,6 +9,9 @@ test('Stati home, navigation, search and docs article render', async ({page}) =>
   await page.goto(base);
   await expect(page.getByRole('heading',{name:/One gateway/})).toBeVisible();
   await expect(page.getByRole('link',{name:/Get started/})).toBeVisible();
+  const picture=page.getByRole('img',{name:/^The dashboard with/});
+  await picture.scrollIntoViewIfNeeded();
+  await expect.poll(()=>picture.evaluate((el:{naturalWidth:number})=>el.naturalWidth)).toBeGreaterThan(1000);
   await page.screenshot({path:'test-results/docs-home-desktop.png',fullPage:true});
   await page.getByRole('link',{name:/Get started/}).click();
   await expect(page).toHaveURL(/\/docs\/installation/);
@@ -51,9 +54,16 @@ test('setup guides expose real commands and navigate without horizontal document
     await expect(article).toContainText(command);
   }
   expect(await page.locator('html').evaluate((el: {scrollWidth:number;clientWidth:number})=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await page.goto(base+'/docs/connect');
+  await expect(page.getByRole('heading',{name:'Connect a server without an open port'})).toBeVisible();
+  for(const command of ['local-inference-hub.cmd connect key','connect-server.sh setup','--unix-socket','LocalInferenceHubConnection'])await expect(article).toContainText(command);
+  await expect(page.locator('.system-flow')).toContainText('Opened by the worker');
+  await page.screenshot({path:'test-results/docs-connect-mobile.png',fullPage:true});
+  expect(await page.locator('html').evaluate((el: {scrollWidth:number;clientWidth:number})=>el.scrollWidth<=el.clientWidth)).toBe(true);
   await page.goto(base+'/docs/providers');
   await expect(page.locator('article.prose')).toContainText('llama-server.exe');
   await page.goto(base+'/docs/dashboard');
+  await expect.poll(()=>article.getByRole('img',{name:/^The dashboard with example data/}).evaluate((el:{naturalWidth:number})=>el.naturalWidth)).toBeGreaterThan(1000);
   await expect(page.locator('article.prose')).toContainText('docker compose --env-file .env.dashboard -f compose.dashboard.yaml up -d --build');
   await page.goto(base+'/docs/hermes');
   await expect(page.locator('article.prose')).toContainText('Idempotency-Key');

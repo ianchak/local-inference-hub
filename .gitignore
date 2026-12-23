@@ -21,6 +21,13 @@ backups/
 !.env.dashboard.example
 secrets/
 
+# The server connection of a source checkout, its private key included
+connection.json
+connection.status.json*
+connection.lock*
+connection_ed25519*
+connection_known_hosts
+
 test-results/
 playwright-report/
 

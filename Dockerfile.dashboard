@@ -14,7 +14,7 @@ WORKDIR /app
 COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist/dashboard ./dist/dashboard
-COPY --from=build --chown=node:node /app/src/dashboard-main.ts /app/src/dashboard-contract.ts /app/src/dashboard.ts /app/src/config.ts /app/src/errors.ts ./src/
+COPY --from=build --chown=node:node /app/src/dashboard-main.ts /app/src/dashboard-contract.ts /app/src/connection-status.ts /app/src/dashboard.ts /app/src/config.ts /app/src/errors.ts ./src/
 USER node
 EXPOSE 8788
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["node","-e","fetch('http://127.0.0.1:8788/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

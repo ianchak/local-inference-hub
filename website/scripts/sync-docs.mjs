@@ -9,6 +9,7 @@ const pages = [
   ['README.md','gateway','Gateway and API','Architecture, configuration, OpenAI-compatible requests and CLI jobs.'],
   ['docs/providers.md','providers','Configure providers','Set up official CLI routes, local llama.cpp, metered API providers and workspaces.'],
   ['docs/windows.md','windows','Windows deployment','Configure the worker, firewall, TLS and Task Scheduler.'],
+  ['docs/connect.md','connect','Connect a server','Let services on your server use the hub over SSH, with no open port, certificate or firewall rule on the worker.'],
   ['docs/dashboard.md','dashboard','Docker dashboard','Deploy the isolated browser dashboard, trust the gateway certificate and manage credentials.'],
   ['docs/budgets.md','budgets','Usage and budgets','Configure limits, estimate costs, monitor usage and reconcile verified charges.'],
   ['docs/hermes.md','hermes','Hermes integration','Integrate your gateway with a trusted orchestration server.'],
@@ -31,6 +32,8 @@ for (const [file, slug, title, description] of pages) {
     if (/^(?:https?:|mailto:|#|\/)/i.test(href)) return original;
     const index = href.indexOf('#'), path = index < 0 ? href : href.slice(0,index), hash = index < 0 ? '' : href.slice(index);
     const target = posix.normalize(posix.join(posix.dirname(file),path));
+    // Pictures are files of the site itself.
+    if (target.startsWith('website/public/')) return '](' + target.slice('website/public'.length) + ')';
     const route = routes.get(target);
     return '](' + (route ?? github + target) + hash + ')';
   });

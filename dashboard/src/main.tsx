@@ -1,8 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import type { FormEvent, CSSProperties } from 'react';
-import { Activity, LayoutDashboard, Server, ListTodo, ChartNoAxesCombined, Settings2, RefreshCw, LogOut, CircleDollarSign, Cpu, Zap, Clock, AlertCircle, Search, X, Database, ShieldCheck, Menu, LockKeyhole, Terminal, Radio, Wallet, ChevronDown, ChevronUp, ArrowUpRight, Check, CircleHelp } from 'lucide-react';
-import type { Snapshot, Session, Period, Provider, Policy, HistoryRow, Job } from './types';
+import { Activity, LayoutDashboard, Server, ListTodo, ChartNoAxesCombined, Settings2, RefreshCw, LogOut, CircleDollarSign, Cpu, Zap, Clock, AlertCircle, Search, X, Database, ShieldCheck, Menu, LockKeyhole, Terminal, Radio, Wallet, ChevronDown, ChevronUp, ArrowUpRight, Check, CircleHelp, Cable } from 'lucide-react';
+import type { Snapshot, Session, Period, Provider, Policy, HistoryRow, Job, Connection } from './types';
 import './style.css';
 
 const money=(n:number|null|undefined)=>n==null?'—':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:n!==0&&Math.abs(n)<0.01?4:2,maximumFractionDigits:n!==0&&Math.abs(n)<0.01?6:2}).format(n);
@@ -96,9 +96,28 @@ function ActivityChart({snap}:{snap:Snapshot}){
     <div className="panel-footer"><Clock size={15}/><span>Selected dates use UTC admission time.</span></div>
   </section>;
 }
-function duration(job:Job,now:string){
-  const start=Date.parse(job.startedAt??job.createdAt),end=Date.parse(job.finishedAt??now),sec=Math.max(0,Math.floor((end-start)/1000));
-  return sec<60?sec+'s':sec<3600?Math.floor(sec/60)+'m '+sec%60+'s':Math.floor(sec/3600)+'h '+Math.floor(sec%3600/60)+'m';
+const elapsed=(from:string,to:string)=>{
+  const sec=Math.max(0,Math.floor((Date.parse(to)-Date.parse(from))/1000));
+  return sec<60?sec+'s':sec<3600?Math.floor(sec/60)+'m '+sec%60+'s':sec<86400?Math.floor(sec/3600)+'h '+Math.floor(sec%3600/60)+'m':Math.floor(sec/86400)+'d '+Math.floor(sec%86400/3600)+'h';
+};
+const duration=(job:Job,now:string)=>elapsed(job.startedAt??job.createdAt,job.finishedAt??now);
+const CONNECTION:Record<Connection['state'],{text:string;tone:string}>={connected:{text:'Connected',tone:'configured'},connecting:{text:'Connecting',tone:'queued'},disconnected:{text:'Not connected',tone:'failed'},stopped:{text:'Not running',tone:'paused'}};
+/** The connection that `local-inference-hub connect` keeps to a server. Hidden while none is set up. */
+function ConnectionPanel({c,now}:{c:Connection;now:string}){
+  const up=c.state==='connected',{text,tone}=CONNECTION[c.state];
+  return <section className="panel" id="connection" aria-labelledby="connection-title">
+    <div className="panel-heading"><div><h2 id="connection-title">Server connection</h2><p>{up?'Services on '+c.server+' can use this hub':'Services on '+c.server+' cannot use this hub now'}</p></div><Pill status={tone} text={text}/></div>
+    <div className="connection-body"><div className="detail-grid connection-grid">
+      <div><span>{up?'Connected for':'In this state for'}</span><strong>{c.since?elapsed(c.since,now):'—'}</strong>{c.since&&<small>since {fmtDate(c.since)}</small>}</div>
+      <div><span>Server</span><strong>{c.server}{c.port===22?'':':'+c.port}</strong><small>as {c.account}</small></div>
+      <div><span>Socket on the server</span><strong className="socket">{c.socket}</strong></div>
+      <div><span>Reconnected</span><strong>{number(c.reconnects)} {c.reconnects===1?'time':'times'}</strong>{c.startedAt&&<small>since {fmtDate(c.startedAt)}</small>}</div>
+    </div>
+    {c.state==='stopped'?<div className="alert note"><CircleHelp size={16}/><span>Nothing keeps the connection open. Run <code>local-inference-hub connect</code> in the hub's state directory.</span></div>
+      :c.lastProblem&&<div className={'alert '+(up?'note':'error')}><AlertCircle size={16}/><span>{up?'Last problem':'Problem'}, {fmtDate(c.lastProblem.at)}: {c.lastProblem.reason}.</span></div>}
+    </div>
+    <div className="panel-footer"><ShieldCheck size={15}/><span>This machine opens the connection. No port is open here, and requests still need the worker token.</span></div>
+  </section>;
 }
 function JobsPanel({snap}:{snap:Snapshot}){
   const [filter,setFilter]=useState<'all'|'active'|'finished'>('all'),[query,setQuery]=useState('');
@@ -143,15 +162,17 @@ function Dashboard({session,onLogout}:{session:Session;onLogout:()=>void}){
   useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),4000);return()=>clearTimeout(t);},[toast]);
   const logout=async()=>{try{await api('logout',{method:'POST',headers:{'x-csrf-token':session.csrf}});onLogout();}catch(e){if(e instanceof ApiError&&e.status===401)onLogout();else setError('Sign-out failed. Try again.');}};
   const readOnly=!!error||!snap?.healthy||!!snap?.closing;
+  // The corner speaks up only when something is wrong.
+  const trouble=error?'Updates paused':snap?.closing?'Hub stopping':snap&&!snap.healthy?'Degraded':'';
   const save=async(limits:Omit<Policy,'billing'>)=>{if(!editing||readOnly)return;setSaving(true);setSaveError('');try{await api('budgets/'+encodeURIComponent(editing.id),{method:'PUT',headers:{'x-csrf-token':session.csrf},body:JSON.stringify({expected:editing.policy,limits})});setToast(providerName(editing.id)+' budget updated');setEditing(null);await inFlight.current;await refresh();}catch(e){if(e instanceof ApiError&&e.status===401)onLogout();else setSaveError(e instanceof Error?e.message:'Could not update budget');}finally{setSaving(false);}};
   const pList=snap?.usage.providers??[],totals=pList.reduce((t,p)=>{const a=p[period];return {requests:t.requests+a.requests,tokens:t.tokens+a.inputTokens+a.outputTokens,spent:t.spent+a.chargedUsd,held:t.held+a.reservedUsd,failed:t.failed+a.failed};},{requests:0,tokens:0,spent:0,held:0,failed:0});
   const active=snap?(snap.stats.running+snap.stats.inferenceRunning):0;
-  const navItems=[{id:'overview',name:'Overview',icon:LayoutDashboard},{id:'providers',name:'Providers & budgets',icon:Server},{id:'activity',name:'Usage activity',icon:ChartNoAxesCombined},{id:'jobs',name:'Agent jobs',icon:ListTodo}];
+  const navItems=[{id:'overview',name:'Overview',icon:LayoutDashboard},{id:'providers',name:'Providers & budgets',icon:Server},{id:'activity',name:'Usage activity',icon:ChartNoAxesCombined},{id:'jobs',name:'Agent jobs',icon:ListTodo},...(snap?.connection?[{id:'connection',name:'Server connection',icon:Cable}]:[])];
   return <div className="app-shell">
     <aside className={'sidebar '+(mobile?'mobile-open':'')}><div><Logo/><div className="nav-caption">Workspace</div><nav>{navItems.map(({id,name,icon:Icon})=><a href={'#'+id} key={id} onClick={()=>{setNav(id);setMobile(false);}} className={nav===id?'active':''} aria-current={nav===id?'location':undefined}><Icon size={19}/>{name}{id==='jobs'&&snap&&snap.stats.running+snap.stats.queued>0&&<span className="nav-count">{snap.stats.running+snap.stats.queued}</span>}</a>)}</nav></div><div className="sidebar-bottom"><div className="worker-card"><div className="worker-icon"><Server size={19}/></div><div><strong>Hub server</strong><span><i className={'live-dot '+(error||!snap?.healthy?'offline':'')}/>{error?'Disconnected':snap?.closing?'Stopping':snap&&!snap.healthy?'Degraded':snap?'Connected':'Connecting'}</span></div></div><button className="signout" onClick={logout}><LogOut size={18}/> Sign out</button><div className="version">Local Inference Hub</div></div></aside>
     {mobile&&<button className="mobile-backdrop" aria-label="Close navigation" onClick={()=>setMobile(false)}/>}
     <main className="main" id="overview">
-      <header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" onClick={()=>setMobile(!mobile)} aria-label="Open navigation"><Menu size={23}/></button><span>Workspace</span><span className="crumb-slash">/</span><strong>Control center</strong></div><div className="top-actions"><span className={'connection '+(readOnly?'disconnected':'')}><i className="live-dot"/>{error?'Updates paused':snap?.closing?'Hub stopping':snap&&!snap.healthy?'Degraded':'Live monitoring'}</span><button className="secondary refresh-btn" onClick={()=>void refresh()} disabled={loading}><RefreshCw size={17} className={loading?'spin':''}/><span>Refresh</span></button></div></header>
+      <header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" onClick={()=>setMobile(!mobile)} aria-label="Open navigation"><Menu size={23}/></button><span>Workspace</span><span className="crumb-slash">/</span><strong>Control center</strong></div><div className="top-actions">{trouble&&<span className="connection disconnected"><i className="live-dot"/>{trouble}</span>}<button className="secondary refresh-btn" onClick={()=>void refresh()} disabled={loading}><RefreshCw size={17} className={loading?'spin':''}/><span>Refresh</span></button></div></header>
       <div className="content"><div className="page-title"><div><h1>Inference overview</h1><p>Monitor your AI providers, budget utilization and agent workloads.</p></div><div className="period-control"><span>Reporting period</span><div className="segmented" role="group" aria-label="Reporting period"><button className={period==='daily'?'selected':''} aria-pressed={period==='daily'} onClick={()=>setPeriod('daily')}>Today</button><button className={period==='monthly'?'selected':''} aria-pressed={period==='monthly'} onClick={()=>setPeriod('monthly')}>This month</button></div></div></div>
       {error&&<div className="alert error stale" role="alert"><AlertCircle size={18}/><span>{error}. {snap?'Showing last successful snapshot.':''}</span><button className="text-button" onClick={()=>void refresh()}>Retry</button></div>}
       {!snap?<div className="panel initial-loading"><RefreshCw className="spin" size={22}/> {error?'Waiting for the hub to reconnect…':'Loading live data…'}</div>:<>
@@ -159,6 +180,7 @@ function Dashboard({session,onLogout}:{session:Session;onLogout:()=>void}){
         <div className="main-grid"><ProviderRows snap={snap} period={period} readOnly={readOnly} onEdit={p=>{setEditing(p);setSaveError('');}}/><ActivityChart snap={snap}/></div>
         <div className="queue-strip"><div className="queue-item"><div className="queue-icon qi-running"><Activity size={20}/></div><div><span>Running CLI</span><strong>{snap.stats.running}</strong></div></div><div className="queue-item"><div className="queue-icon qi-queued"><Clock size={20}/></div><div><span>Queued jobs</span><strong>{snap.stats.queued}</strong></div></div><div className="queue-item"><div className="queue-icon qi-api"><Zap size={20}/></div><div><span>Inference in flight</span><strong>{snap.stats.inferenceRunning}</strong></div></div><div className="queue-item"><div className="queue-icon qi-db"><ShieldCheck size={20}/></div><div><span>Usage ledger</span><strong className={snap.healthy?'healthy':'unhealthy'}>{snap.healthy?'Healthy':'Degraded'}</strong></div></div></div>
         <JobsPanel snap={snap}/>
+        {snap.connection&&<ConnectionPanel c={snap.connection} now={snap.generatedAt}/>}
         <footer className="page-footer"><span><Clock size={14}/> Last updated {fmtTime(snap.generatedAt)} · refreshes every 5 seconds</span><span>UTC budget windows · Local single-operator gateway</span></footer>
       </>}
       </div>

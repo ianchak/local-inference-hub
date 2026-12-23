@@ -2,6 +2,8 @@
 
 The dashboard is a separate, single-operator React application with a small Fastify backend, designed to run on the Ubuntu studio server. The Windows worker remains the authoritative job scheduler and SQLite ledger. The dashboard can be restarted or stopped without stopping jobs, resetting usage, or weakening limits. The browser never receives the hub token. There is no Docker socket, host filesystem, CLI credential store, or ledger mount.
 
+![The dashboard with example data: request and spend totals, provider budgets, usage of the last 14 days, agent jobs and the server connection](../website/public/dashboard.png)
+
 ## 1. Prepare the Windows worker
 
 Complete the [Windows installation](windows.md) through the LAN health check, or deploy the worker using the [npm guide](npm.md). `local-inference-hub init` generates a dedicated `GATEWAY_DASHBOARD_TOKEN` in the worker's private `.env`. For an older installation without one, generate a new random token with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` in a private terminal and add it to `.env`. Do not reuse the worker or admin key; restart the native worker as its authorized account after adding it.
@@ -101,6 +103,7 @@ Docker Desktop on Windows is also possible: use an HTTPS hub hostname resolving 
 - Live provider/route readiness, admitted/completed/failed usage, token counts, and USD charged, reserved, and remaining for metered providers.
 - Daily/monthly UTC request allowances; 14-day interactive usage trends and running/queued workload counts.
 - Recent metadata-only CLI jobs (search and status filter); no prompt or result content. API inference is represented by in-flight counts, not individual job records.
+- The [server connection](connect.md), once one is set up: its state and duration, the server, account and socket, reconnects and the last problem.
 - Edit existing provider limits independently of other providers, pause/resume new admissions, and reject concurrent stale edits. All changes are persisted and audited by the Windows ledger. Lowering a limit does not cancel already admitted work. Pausing immediately cancels queued CLI jobs using that budget provider and blocks new admissions; running work may finish.
 - Explicit offline/stale-data warning. On upstream failure the dashboard cannot change budgets; the native worker continues enforcing its last persisted settings. Sessions expire and are cleared on restart.
 - Subscription quotas/credits are **local request allowances**, not vendor-reported remaining balances. Metered USD is a conservative gateway estimate or reconciled amount; other clients and provider fees may not be reflected.

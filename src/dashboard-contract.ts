@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { budgetPolicy } from './config.ts';
+import { connectionStatus } from './connection-status.ts';
 
 const nonnegative=z.number().finite().nonnegative();
 const count=nonnegative.int();
@@ -21,5 +22,7 @@ const history=z.object({dayUtc:date,provider:id,requests:count,inputTokens:count
 export const dashboardSnapshot=z.object({
   generatedAt:time,usage:z.object({dayUtc:date,monthUtc:z.string().regex(/^\d{4}-\d{2}$/),providers:z.array(provider),routes:z.array(z.object({route:z.string(),provider:id,daily:aggregate,monthly:aggregate})),note:z.string()}),
   history:z.object({days:count,rows:z.array(history)}),providers:z.array(route),jobs:z.array(job),activeJobs:z.array(job),
-  stats:z.object({queued:count,running:count,inferenceRunning:count}),healthy:z.boolean(),closing:z.boolean()
+  stats:z.object({queued:count,running:count,inferenceRunning:count}),
+  // Null when no server is set up, and absent from a worker that does not know the connection yet.
+  connection:connectionStatus.nullable().optional(),healthy:z.boolean(),closing:z.boolean()
 });
