@@ -1,5 +1,11 @@
 # Changelog
 
+## Skill for agents (0.4.x)
+
+- Add a skill for Claude Code, Codex, Cursor and other agents: `npx skills add ianchak/local-inference-hub`. It covers setup on Linux, macOS and Windows, every configuration key, the server connection, the API, operation, and each message of the hub.
+- Add two small programs to it that need Node.js only: `diagnose.mjs` looks at an installation and says what is wrong and what to do, and `job.mjs` hands over one job and prints the answer.
+- Check in the tests that the skill knows every configuration key, status and error type, and that each message it explains is the hub's own.
+
 ## Plan limits of the subscription CLIs (0.4.x)
 
 - Read how full each plan is from the CLI itself: Claude Code's `/usage` command and Codex's app server. No model runs for this, and it does not count against the plan.

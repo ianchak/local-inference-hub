@@ -16,6 +16,7 @@
     <a class="brand" href="<%= stati.url('/') %>" aria-label="Local Inference Hub home"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>Local Inference <b>Hub</b></span></a>
     <nav class="topnav" aria-label="Primary">
       <a href="<%= stati.url('/docs/installation') %>">Docs</a>
+      <a href="<%= stati.url('/docs/skill') %>">Agent skill</a>
       <a href="https://github.com/ianchak/local-inference-hub">GitHub ↗</a>
       <a href="https://www.npmjs.com/package/local-inference-hub">npm ↗</a>
     </nav>

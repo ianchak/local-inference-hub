@@ -9,6 +9,12 @@ test('Stati home, navigation, search and docs article render', async ({page}) =>
   await page.goto(base);
   await expect(page.getByRole('heading',{name:/One gateway/})).toBeVisible();
   await expect(page.getByRole('link',{name:/Get started/})).toBeVisible();
+  // The skill for agents comes right after the introduction, with a button of its own for its command.
+  const skill=page.getByRole('region',{name:'Let your agent set it up'});
+  await expect(skill).toContainText('npx skills add ianchak/local-inference-hub');
+  await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:base});
+  await skill.getByRole('button',{name:'Copy'}).click();
+  expect(await page.evaluate<string>('navigator.clipboard.readText()')).toBe('npx skills add ianchak/local-inference-hub');
   const picture=page.getByRole('img',{name:/^The dashboard with/});
   await picture.scrollIntoViewIfNeeded();
   await expect.poll(()=>picture.evaluate((el:{naturalWidth:number})=>el.naturalWidth)).toBeGreaterThan(1000);
@@ -62,6 +68,12 @@ test('setup guides expose real commands and navigate without horizontal document
   expect(await page.locator('html').evaluate((el: {scrollWidth:number;clientWidth:number})=>el.scrollWidth<=el.clientWidth)).toBe(true);
   await page.goto(base+'/docs/providers');
   await expect(page.locator('article.prose')).toContainText('llama-server.exe');
+  await page.goto(base);
+  await page.getByRole('region',{name:'Let your agent set it up'}).getByRole('link').click();
+  await expect(page.getByRole('heading',{name:'Let your agent set it up'})).toBeVisible();
+  for(const command of ['npx skills add ianchak/local-inference-hub','node diagnose.mjs'])await expect(article).toContainText(command);
+  await expect(page.locator('.sidebar a[aria-current=page]')).toHaveText('Let your agent do it');
+  expect(await page.locator('html').evaluate((el: {scrollWidth:number;clientWidth:number})=>el.scrollWidth<=el.clientWidth)).toBe(true);
   await page.goto(base+'/docs/dashboard');
   await expect.poll(()=>article.getByRole('img',{name:/^The dashboard with example data/}).evaluate((el:{naturalWidth:number})=>el.naturalWidth)).toBeGreaterThan(1000);
   await expect(page.locator('article.prose')).toContainText('docker compose --env-file .env.dashboard -f compose.dashboard.yaml up -d --build');

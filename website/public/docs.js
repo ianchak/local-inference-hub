@@ -48,7 +48,7 @@ document.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&dialog.open){event.preventDefault();dialog.close();return;}
   if(event.key==='/'&&!dialog.open&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)){event.preventDefault();openSearch();}
 });
-document.querySelector('[data-copy]')?.addEventListener('click',async event=>{
+for (const source of document.querySelectorAll('[data-copy]')) source.addEventListener('click',async event=>{
   const button=event.currentTarget, code=document.getElementById(button.dataset.copy);
   try { await navigator.clipboard.writeText(code.textContent); button.textContent='Copied'; }
   catch { button.textContent='Select command'; const range=document.createRange();range.selectNodeContents(code);getSelection()?.removeAllRanges();getSelection()?.addRange(range); }

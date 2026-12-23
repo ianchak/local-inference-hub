@@ -36,6 +36,7 @@ On Linux, use `npx playwright install --with-deps chromium` when browser system 
 ## Change requirements
 
 - For bug fixes, add a regression test that fails before the fix and passes afterward.
+- If you add or change a configuration key, a status, an error type, a message or a command, update the [agent skill](skills/local-inference-hub/SKILL.md) too. `npm test` says what is missing.
 - Test success, failure and cancellation paths. Changes affecting admission and budgets must fail closed on unknown usage or ledger failure.
 - Preserve separation between worker, administrator and dashboard credentials.
 - Do not use real paid providers in automated tests, log secrets, or include local configuration, account data, database files or job results in PRs.

@@ -20,6 +20,19 @@
       <div class="diagram-footer">Private LAN · Scoped credentials · Verified TLS</div>
     </div>
   </section>
+  <section class="agent-skill" aria-labelledby="agent-skill">
+    <div>
+      <h2 id="agent-skill">Let your agent set it up</h2>
+      <p>Install the skill, and Claude Code, Codex, Cursor or another agent knows everything about the hub. It sets it up and configures it, guides you while you type the commands yourself, or finds out why something does not work.</p>
+      <div class="install"><div><span class="prompt">$</span> <code id="skill-command">npx skills add ianchak/local-inference-hub</code></div><button data-copy="skill-command" type="button">Copy</button></div>
+      <a class="secondary" href="<%= stati.url('/docs/skill') %>">What it can do <span aria-hidden="true">→</span></a>
+    </div>
+    <ul class="asks" aria-label="Examples of what to ask">
+      <li>Set up the hub on this machine for Codex and Claude, with 10 jobs a day each.</li>
+      <li>Guide me through letting my server use it, without opening a port.</li>
+      <li>My agents get HTTP 429 from the hub. Find out why.</li>
+    </ul>
+  </section>
   <section class="preview">
     <div class="section-title"><h2>See what your agents use</h2><p>Budgets, usage and running jobs in one place. This picture shows example data.</p></div>
     <a href="<%= stati.url('/docs/dashboard') %>"><img src="<%= stati.url('/dashboard-overview.png') %>" width="1440" height="948" alt="The dashboard with request and spend totals, provider budgets and usage of the last 14 days"></a>
