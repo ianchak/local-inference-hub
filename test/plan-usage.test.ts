@@ -108,6 +108,20 @@ test('a report that is too old for how full the plan is gets renewed before the 
     assert.deepEqual([count('codex'),count('claude')],[3,3]);
   }finally{await g.app.close();}
 });
+test('numbers do not outlive a CLI that stopped answering, but a limit that is still reached does',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:NOW});
+  const answers:Partial<Record<Provider,PlanUsage>>={codex:plan(39,{checkedAt:at(0)}),claude:plan(100,{checkedAt:at(0)},{resetsAt:at(180)})};
+  const status=new CliStatus(config(),async()=>true,async id=>answers[id]);
+  const used=()=>(['codex','claude'] as const).map(id=>status.plan(id)?.limits[0]!.usedPercent);
+  await status.refresh();await soon();
+  delete answers.codex;delete answers.claude;
+  t.mock.timers.tick(59*60_000);await status.refresh();await soon();
+  assert.deepEqual(used(),[39,100]);
+  t.mock.timers.tick(2*60_000);
+  assert.deepEqual([used(),status.state('codex'),status.state('claude')],[[undefined,100],undefined,'plan_limit']);
+  t.mock.timers.tick(120*60_000);
+  assert.deepEqual([used(),status.state('claude')],[[undefined,undefined],undefined]);
+});
 test('another sign-in does not keep the limits of the account before',async t=>{
   t.mock.timers.enable({apis:['Date'],now:NOW});
   let signedIn=true,answer:PlanUsage|undefined=plan(100);

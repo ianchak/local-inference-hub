@@ -46,7 +46,7 @@ The hub asks each subscription CLI how full its plan is: Claude Code with its `/
 - **A plan that goes on with paid usage stops at 95%** (`paidBeyond`: extra usage in Claude, credits in Codex). The numbers are rounded and a little old, so 100% could already cost money.
 - **A limit for one model only** is shown with `stopsJobs: false` and does not stop the route.
 - **How old the numbers are:** up to 10 minutes. The hub asks when somebody looks, after a job, and right before a job if a plan is at least half full and the last answer is older than 5 minutes, or 1 minute from 80%.
-- **`plan: null`** means that the CLI has not answered yet or cannot say. The route then works within its request budget. If the CLI itself refuses a job at its limit, the route stops for 15 minutes.
+- **`plan: null`** means that the CLI has not answered yet, cannot say, or gave its last answer more than an hour ago. The route then works within its request budget. If the CLI itself refuses a job at its limit, the route stops for 15 minutes.
 
 Everything else that uses the same account counts too, so keep your request budgets. The CLIs also name the account and describe your sessions in their answers; the hub keeps only the numbers above.
 

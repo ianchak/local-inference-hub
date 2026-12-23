@@ -12,7 +12,7 @@ const fresh=15_000, wait=5_000;
 const hold:Record<CliReason,number>={signed_out:5*60_000,plan_limit:15*60_000};
 // How old the usage report may be: for somebody who looks, and before a job. A usage report takes the CLI some
 // seconds, so nobody who only looks waits for it. The fuller the plan, the newer it has to be for a job.
-const lookAge=10*60_000;
+const lookAge=10*60_000,maxAge=60*60_000;
 const jobAge=(u:PlanUsage)=>{const used=Math.max(0,...u.limits.filter(l=>l.stopsJobs).map(l=>l.usedPercent));return used>=80?60_000:used>=50?5*60_000:lookAge;};
 
 export const probeSignIn:SignInProbe=(provider,config)=>new Promise(resolve=>{
@@ -69,7 +69,11 @@ export class CliStatus{
     }
     return asking;
   }
-  plan(provider:Provider){return this.plans.get(provider);}
+  /** What to show. After an hour without a new answer only a limit that is still reached counts. */
+  plan(provider:Provider){
+    const plan=this.plans.get(provider);
+    return plan&&(Date.now()-Date.parse(plan.checkedAt)<maxAge||isReached(plan))?plan:undefined;
+  }
   /** Right before a job starts. Waits for a new usage report when the last one is too old for how full the plan is. */
   async beforeJob(provider:Provider){
     const p=this.providers.find(([id])=>id===provider)?.[1];
