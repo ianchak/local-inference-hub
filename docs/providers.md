@@ -35,13 +35,14 @@ The hub asks each subscription CLI how full its plan is: Claude Code with its `/
       { "name": "Session", "usedPercent": 24, "resetsAt": "2026-03-18T21:00:00.000Z", "stopsJobs": true },
       { "name": "Week", "usedPercent": 82, "resetsAt": "2026-03-20T15:00:00.000Z", "stopsJobs": true }
     ],
+    "stopsAt": 100,
     "paidBeyond": false,
     "checkedAt": "2026-03-18T14:02:11.000Z"
   }
 }
 ```
 
-- **At 100% the route stops.** Its status becomes `plan_limit`, it is not `available`, and a job gets HTTP 429 with `error.type: "cli_plan_limit"`. It is back when the limit resets.
+- **At 100% the route stops** (`stopsAt`). Its status becomes `plan_limit`, it is not `available`, and a job gets HTTP 429 with `error.type: "cli_plan_limit"`. It is back when the limit resets.
 - **A plan that goes on with paid usage stops at 95%** (`paidBeyond`: extra usage in Claude, credits in Codex). The numbers are rounded and a little old, so 100% could already cost money.
 - **A limit for one model only** is shown with `stopsJobs: false` and does not stop the route.
 - **How old the numbers are:** up to 10 minutes. The hub asks when somebody looks, after a job, and right before a job if a plan is at least half full and the last answer is older than 5 minutes, or 1 minute from 80%.

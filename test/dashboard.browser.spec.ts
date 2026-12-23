@@ -100,8 +100,8 @@ test('the server connection: its state and duration, where it leads, reconnects 
 test('plan usage: how full each subscription is, when a limit resets, and where jobs stop',async({page},info)=>{
   const at=(minutes:number)=>new Date(Date.now()+minutes*60_000).toISOString();
   try{
-    routes={codex:{plan:{limits:[{name:'Week',usedPercent:39,resetsAt:at(3*24*60),stopsJobs:true}],paidBeyond:false,checkedAt:at(-2)}},
-      claude:{status:'plan_limit',available:false,plan:{limits:[{name:'Session',usedPercent:24,resetsAt:at(100),stopsJobs:true},{name:'Week',usedPercent:96,resetsAt:at(2*24*60),stopsJobs:true},{name:'Week (Large)',usedPercent:3,resetsAt:null,stopsJobs:false}],paidBeyond:true,checkedAt:at(-2)}}};
+    routes={codex:{plan:{limits:[{name:'Week',usedPercent:39,resetsAt:at(3*24*60),stopsJobs:true}],stopsAt:100,paidBeyond:false,checkedAt:at(-2)}},
+      claude:{status:'plan_limit',available:false,plan:{limits:[{name:'Session',usedPercent:24,resetsAt:at(100),stopsJobs:true},{name:'Week',usedPercent:96,resetsAt:at(2*24*60),stopsJobs:true},{name:'Week (Large)',usedPercent:3,resetsAt:null,stopsJobs:false}],stopsAt:95,paidBeyond:true,checkedAt:at(-2)}}};
     await page.setViewportSize({width:1440,height:1000});
     await page.goto(origin+'/dashboard/');
     await page.getByLabel('Dashboard password').fill(password);

@@ -7,11 +7,11 @@ export const planUsage=z.object({
     // A limit of one model only does not stop jobs, which use the CLI's default model.
     stopsJobs:z.boolean()
   })).max(20),
-  // The provider would go on after the limit and charge for it.
-  paidBeyond:z.boolean(),checkedAt:z.iso.datetime()
+  // Jobs stop at this share of a limit. It is below 100 where the provider would go on and charge for it (paidBeyond):
+  // the numbers are rounded and a little old.
+  stopsAt:z.number().min(1).max(100),paidBeyond:z.boolean(),checkedAt:z.iso.datetime()
 });
 export type PlanUsage=z.infer<typeof planUsage>;
 
-/** The share at which jobs stop. It is lower where going on costs money: the numbers are rounded and a little old. */
-export const stopsAt=(u:PlanUsage)=>u.paidBeyond?95:100;
-export const isReached=(u:PlanUsage,now=Date.now())=>u.limits.some(l=>l.stopsJobs&&l.usedPercent>=stopsAt(u)&&(l.resetsAt===null||Date.parse(l.resetsAt)>now));
+export const stop=(paidBeyond:boolean)=>({stopsAt:paidBeyond?95:100,paidBeyond});
+export const isReached=(u:PlanUsage,now=Date.now())=>u.limits.some(l=>l.stopsJobs&&l.usedPercent>=u.stopsAt&&(l.resetsAt===null||Date.parse(l.resetsAt)>now));

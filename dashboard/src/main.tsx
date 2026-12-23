@@ -43,17 +43,16 @@ function Progress({value,max,kind='requests',stop=max,name=kind==='usd'?'Budget 
   const tone=max>0&&value>=stop||max===0?'danger':pct>=80?'warning':kind==='usd'?'money':'normal';
   return <div className="progress" role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><div className={tone} style={{width:pct+'%'}}/></div>;
 }
-const planStop=(p:Plan)=>p.paidBeyond?95:100;
 /** How full the subscription is, for the limits that stop jobs. */
 function PlanBars({plan}:{plan:Plan}){
   return <div className="plan-bars">{plan.limits.filter(l=>l.stopsJobs).slice(0,2).map(l=><div key={l.name} title={l.resetsAt?'Resets '+fmtDate(l.resetsAt):undefined}>
-    <div className="plan-line"><span>{l.name}</span><strong>{Math.round(l.usedPercent)}% used</strong></div><Progress value={l.usedPercent} max={100} stop={planStop(plan)} name={'Plan used: '+l.name}/>
-    {l.resetsAt&&l.usedPercent>=planStop(plan)&&<small>Resets {fmtDate(l.resetsAt)}</small>}</div>)}</div>;
+    <div className="plan-line"><span>{l.name}</span><strong>{Math.round(l.usedPercent)}% used</strong></div><Progress value={l.usedPercent} max={100} stop={plan.stopsAt} name={'Plan used: '+l.name}/>
+    {l.resetsAt&&l.usedPercent>=plan.stopsAt&&<small>Resets {fmtDate(l.resetsAt)}</small>}</div>)}</div>;
 }
 function PlanDetails({plan,name,now}:{plan:Plan;name:string;now:string}){
   return <div className="plan-details"><div className="detail-grid">{plan.limits.map(l=><div key={l.name}><span>{l.name}</span><strong>{Math.round(l.usedPercent)}% used</strong>
     <small>{[l.resetsAt?'resets '+fmtDate(l.resetsAt):'',l.stopsJobs?'':'for one model only'].filter(Boolean).join(' · ')}</small></div>)}</div>
-    <p>Plan usage as {name} reports it, {elapsed(plan.checkedAt,now)} ago. Jobs stop at {planStop(plan)}%{plan.paidBeyond?', before this plan goes on with paid usage':''}.</p></div>;
+    <p>Plan usage as {name} reports it, {elapsed(plan.checkedAt,now)} ago. Jobs stop at {plan.stopsAt}%{plan.paidBeyond?', before this plan goes on with paid usage':''}.</p></div>;
 }
 function ProviderRows({snap,period,onEdit,readOnly}:{snap:Snapshot;period:Period;onEdit:(p:Provider)=>void;readOnly:boolean}){
   const [expanded,setExpanded]=useState<Set<string>>(new Set());

@@ -5,7 +5,7 @@ import type { Writable } from 'node:stream';
 import { z } from 'zod';
 import { childEnv, terminate } from './cli.ts';
 import type { CliConfig, Provider } from './config.ts';
-import { isReached, planUsage, type PlanUsage } from './plan-limits.ts';
+import { isReached, planUsage, stop, type PlanUsage } from './plan-limits.ts';
 
 // How much of a plan is used, as the provider's own CLI reports it: Claude Code with its /usage command, Codex
 // through its app server. No model runs for this, and it does not count against the plan. The answers also name the
@@ -24,7 +24,7 @@ export function claudeUsage(line:string,now=Date.now()):PlanUsage|undefined{
   if(!line.includes('"usage_report"'))return;
   const limits=claudeReport.parse(JSON.parse(line).usage_report).rate_limits;
   if(!limits?.limits)return;
-  return planUsage.parse({paidBeyond:limits.extra_usage?.is_enabled??false,checkedAt:iso(now),limits:limits.limits.map(l=>{
+  return planUsage.parse({...stop(limits.extra_usage?.is_enabled??false),checkedAt:iso(now),limits:limits.limits.map(l=>{
     const only=l.scope?.model?.display_name??l.scope?.surface?.display_name;
     return {name:(l.kind==='session'?'Session':l.kind==='weekly_all'?'Week':only?'Week ('+only.slice(0,40)+')':named(l.kind)),usedPercent:l.percent,resetsAt:iso(l.resets_at),stopsJobs:!only};
   })});
@@ -38,7 +38,7 @@ const span=(minutes:number|null|undefined)=>!minutes?'Plan':minutes===10_080?'We
 /** The result of account/rateLimits/read. */
 export function codexUsage(result:unknown,now=Date.now()):PlanUsage{
   const {ordinaryUsageAllowed,rateLimits:r}=codexAnswer.parse(result);
-  const usage:PlanUsage={paidBeyond:!!(r.credits?.hasCredits||r.credits?.unlimited),checkedAt:iso(now)!,limits:[r.primary,r.secondary].flatMap(w=>w?[{
+  const usage:PlanUsage={...stop(!!(r.credits?.hasCredits||r.credits?.unlimited)),checkedAt:iso(now)!,limits:[r.primary,r.secondary].flatMap(w=>w?[{
     // Seconds since 1970, or milliseconds as its documentation says.
     name:span(w.windowDurationMins),usedPercent:w.usedPercent,resetsAt:iso(w.resetsAt==null?null:w.resetsAt>1e12?w.resetsAt:w.resetsAt*1000),stopsJobs:true}]:[])};
   // Codex can also say no without a window that is full.

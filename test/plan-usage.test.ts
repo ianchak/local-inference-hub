@@ -7,7 +7,7 @@ import { CliFailure } from '../src/cli.ts';
 import { CliStatus } from '../src/cli-status.ts';
 import { configSchema, type Provider } from '../src/config.ts';
 import { dashboardSnapshot } from '../src/dashboard-contract.ts';
-import { isReached, stopsAt, type PlanUsage } from '../src/plan-limits.ts';
+import { isReached, stop, type PlanUsage } from '../src/plan-limits.ts';
 import { claudeUsage, codexUsage, probeUsage } from '../src/plan-usage.ts';
 import { makeServer } from '../src/server.ts';
 
@@ -15,14 +15,14 @@ const NOW=Date.parse('2026-03-18T12:00:00Z'),at=(minutes:number)=>new Date(NOW+m
 const token='w'.repeat(40),dashboardToken='d'.repeat(40),headers={authorization:'Bearer '+token};
 const budget={billing:'subscription',dailyRequests:100,monthlyRequests:1000},fixture=resolve('test/official-cli-fixture.mjs');
 const config=(state='ok')=>configSchema.parse({budgets:{codex:budget,claude:budget},workspaces:{game:process.cwd()},cli:Object.fromEntries(['codex','claude'].map(id=>[id,{enabled:true,executable:process.execPath,prefixArgs:[fixture,state]}]))});
-const plan=(usedPercent:number,more:Partial<PlanUsage>={},limit:Partial<PlanUsage['limits'][number]>={}):PlanUsage=>({limits:[{name:'Week',usedPercent,resetsAt:null,stopsJobs:true,...limit}],paidBeyond:false,checkedAt:new Date().toISOString(),...more});
+const plan=(usedPercent:number,more:Partial<PlanUsage>={},limit:Partial<PlanUsage['limits'][number]>={}):PlanUsage=>({limits:[{name:'Week',usedPercent,resetsAt:null,stopsJobs:true,...limit}],...stop(false),checkedAt:new Date().toISOString(),...more});
 const report=(limits:unknown,extra?:object)=>JSON.stringify({type:'assistant',message:{content:[{type:'text',text:'Top skills: /private-project'}]},usage_report:{session:{},rate_limits:{limits,extra_usage:extra}}});
 
 test('Claude Code\'s usage report: only its limits are kept, and a limit of one model does not stop jobs',()=>{
   const usage=claudeUsage(report([
     {kind:'session',percent:23,resets_at:'2026-03-18T21:00:00+00:00',scope:null},{kind:'weekly_all',percent:82.4,resets_at:null,scope:null},
     {kind:'weekly_scoped',percent:100,resets_at:null,scope:{model:{display_name:'Large'},surface:null}},{kind:'monthly_new',percent:1,resets_at:'never'}],{is_enabled:true,monthly_limit:4000}),NOW)!;
-  assert.deepEqual(usage,{paidBeyond:true,checkedAt:at(0),limits:[{name:'Session',usedPercent:23,resetsAt:'2026-03-18T21:00:00.000Z',stopsJobs:true},{name:'Week',usedPercent:82.4,resetsAt:null,stopsJobs:true},
+  assert.deepEqual(usage,{stopsAt:95,paidBeyond:true,checkedAt:at(0),limits:[{name:'Session',usedPercent:23,resetsAt:'2026-03-18T21:00:00.000Z',stopsJobs:true},{name:'Week',usedPercent:82.4,resetsAt:null,stopsJobs:true},
     {name:'Week (Large)',usedPercent:100,resetsAt:null,stopsJobs:false},{name:'Monthly new',usedPercent:1,resetsAt:null,stopsJobs:true}]});
   assert(!JSON.stringify(usage).includes('private'));
   assert.equal(isReached(usage,NOW),false);
@@ -33,7 +33,7 @@ test('Codex\'s rate limits: names for the windows, seconds or milliseconds, and 
   const window=(usedPercent:number,windowDurationMins:number,resetsAt:number)=>({usedPercent,windowDurationMins,resetsAt});
   const read=(r:object,more:object={})=>codexUsage({accountId:'private-account',rateLimits:{primary:null,secondary:null,...r},...more},NOW);
   const usage=read({primary:window(39,300,NOW/1000+3600),secondary:window(12,10_080,NOW+7_200_000),credits:{hasCredits:true,unlimited:false,balance:'12'}});
-  assert.deepEqual(usage,{paidBeyond:true,checkedAt:at(0),limits:[{name:'5 hours',usedPercent:39,resetsAt:at(60),stopsJobs:true},{name:'Week',usedPercent:12,resetsAt:at(120),stopsJobs:true}]});
+  assert.deepEqual(usage,{stopsAt:95,paidBeyond:true,checkedAt:at(0),limits:[{name:'5 hours',usedPercent:39,resetsAt:at(60),stopsJobs:true},{name:'Week',usedPercent:12,resetsAt:at(120),stopsJobs:true}]});
   assert.deepEqual([60,300,1440,4320,10_080].map(m=>read({primary:window(1,m,0)}).limits[0]!.name),['1 hour','5 hours','1 day','3 days','Week']);
   for(const [r,more] of [[{primary:window(60,300,0)},{ordinaryUsageAllowed:false}],[{rateLimitReachedType:'workspace_limit'},{}]] as const)assert.equal(isReached(read(r,more),NOW),true);
   assert.equal(isReached(read({primary:window(60,300,0)},{ordinaryUsageAllowed:true}),NOW),false);
@@ -41,8 +41,7 @@ test('Codex\'s rate limits: names for the windows, seconds or milliseconds, and 
 });
 test('jobs stop at the limit, a little earlier where going on costs money, and go on after the reset',()=>{
   assert.deepEqual([99.9,100].map(p=>isReached(plan(p),NOW)),[false,true]);
-  assert.equal(stopsAt(plan(1,{paidBeyond:true})),95);
-  assert.deepEqual([94.9,95].map(p=>isReached(plan(p,{paidBeyond:true}),NOW)),[false,true]);
+  assert.deepEqual([94.9,95].map(p=>isReached(plan(p,stop(true)),NOW)),[false,true]);
   assert.deepEqual([at(1),at(-1)].map(resetsAt=>isReached(plan(100,{},{resetsAt}),NOW)),[true,false]);
   assert.equal(isReached(plan(100,{},{stopsJobs:false}),NOW),false);
 });
