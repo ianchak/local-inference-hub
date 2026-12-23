@@ -6,6 +6,8 @@
 - Add `scripts/connect-server.sh` for the server. It creates an account that can place the socket and do nothing else, and takes its sshd rule back if sshd does not accept or apply it.
 - Show the connection in the dashboard: its state and duration, server, account and socket, reconnects and the last problem.
 - Accept a hub on the same machine over plain HTTP in the native dashboard, as the hub listens by default.
+- The dashboard's corner says something only when updates are paused or the hub is degraded or stopping.
+- Show the dashboard with example data on the documentation site; `npm run docs:screenshot` makes the pictures.
 - Test the whole way against a real OpenSSH server in CI.
 
 ## Deployment and CLI compatibility follow-up (0.4.x)

@@ -105,6 +105,7 @@ test('stale or incompatible upstream data preserves previous snapshot and disabl
     upstreamMode='offline';
     await page.getByRole('button',{name:'Refresh',exact:true}).click();
     await expect(page.getByText('Showing last successful snapshot.',{exact:false})).toBeVisible();
+    await expect(page.getByText('Updates paused',{exact:true})).toBeVisible();
     await expect(edit).toBeDisabled();
     await page.screenshot({path:info.outputPath('offline.png'),fullPage:true});
     upstreamMode='incompatible';
@@ -114,7 +115,7 @@ test('stale or incompatible upstream data preserves previous snapshot and disabl
     upstreamMode='healthy';
     await page.getByRole('button',{name:'Retry',exact:true}).click();
     await expect(edit).toBeEnabled();
-    await expect(page.getByText('Live monitoring',{exact:true})).toBeVisible();
+    await expect(page.getByText('Updates paused',{exact:true})).toHaveCount(0);
     expect(errors).toEqual([]);
   }finally{upstreamMode='healthy';}
 });

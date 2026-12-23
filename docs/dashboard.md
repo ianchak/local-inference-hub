@@ -2,6 +2,8 @@
 
 The dashboard is a separate, single-operator React application with a small Fastify backend, designed to run on the Ubuntu studio server. The Windows worker remains the authoritative job scheduler and SQLite ledger. The dashboard can be restarted or stopped without stopping jobs, resetting usage, or weakening limits. The browser never receives the hub token. There is no Docker socket, host filesystem, CLI credential store, or ledger mount.
 
+![The dashboard with example data: request and spend totals, provider budgets, usage of the last 14 days, agent jobs and the server connection](../website/public/dashboard.png)
+
 ## 1. Prepare the Windows worker
 
 Complete the [Windows installation](windows.md) through the LAN health check, or deploy the worker using the [npm guide](npm.md). `local-inference-hub init` generates a dedicated `GATEWAY_DASHBOARD_TOKEN` in the worker's private `.env`. For an older installation without one, generate a new random token with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` in a private terminal and add it to `.env`. Do not reuse the worker or admin key; restart the native worker as its authorized account after adding it.

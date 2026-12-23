@@ -32,6 +32,8 @@ for (const [file, slug, title, description] of pages) {
     if (/^(?:https?:|mailto:|#|\/)/i.test(href)) return original;
     const index = href.indexOf('#'), path = index < 0 ? href : href.slice(0,index), hash = index < 0 ? '' : href.slice(index);
     const target = posix.normalize(posix.join(posix.dirname(file),path));
+    // Pictures are files of the site itself.
+    if (target.startsWith('website/public/')) return '](' + target.slice('website/public'.length) + ')';
     const route = routes.get(target);
     return '](' + (route ?? github + target) + hash + ')';
   });

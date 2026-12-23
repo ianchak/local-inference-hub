@@ -20,6 +20,10 @@
       <div class="diagram-footer">Private LAN · Scoped credentials · Verified TLS</div>
     </div>
   </section>
+  <section class="preview">
+    <div class="section-title"><h2>See what your agents use</h2><p>Budgets, usage and running jobs in one place. This picture shows example data.</p></div>
+    <a href="<%= stati.url('/docs/dashboard') %>"><img src="<%= stati.url('/dashboard-overview.png') %>" width="1440" height="924" alt="The dashboard with request and spend totals, provider budgets and usage of the last 14 days"></a>
+  </section>
   <section class="start-section">
     <div class="section-title"><h2>Start building</h2><p>Deploy a gateway, integrate your agents, and stay in control of usage.</p></div>
     <div class="guide-grid">

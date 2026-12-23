@@ -19,7 +19,8 @@
     "build:runtime": "node -e \"require('node:fs').rmSync('dist/runtime',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
     "build:package": "npm run check && npm run build:runtime && npm run build:dashboard",
     "prepack": "npm run build:package",
-    "test:package": "node test/package-smoke.mjs"
+    "test:package": "node test/package-smoke.mjs",
+    "docs:screenshot": "npm run build:dashboard && playwright test test/dashboard.screenshot.spec.ts --workers=1"
   },
   "dependencies": {
     "fastify": "^5.6.0",
