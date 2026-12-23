@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -109,6 +109,16 @@ test('diagnosis: sign-ins, tools that can read files, the server connection and 
     has(out,/claude: signed out/,/claude auth login/,/answerOnly/,/server\.example\.test: disconnected/,'the server refused the key',/HUB_URL/,/DASHBOARD_HUB_TOKEN is not the hub's GATEWAY_DASHBOARD_TOKEN/,/dashboard does not answer/i);
     // One cause is one problem.
     has(out,/note +claude \(cli\): signed_out, see above/);
+  }finally{await m.stop();}
+});
+test('diagnosis: credentials that other accounts can read, unless they cannot enter the directory',{skip:process.platform==='win32'},async()=>{
+  const m=await machine();
+  try{
+    chmodSync(join(m.directory,'.env'),0o644);chmodSync(join(m.directory,'gateway.config.json'),0o644);
+    assert.equal((await m.diagnose()).code,0);
+    chmodSync(m.directory,0o755);
+    const {code,out}=await m.diagnose();
+    assert.equal(code,1);has(out,/other accounts can read .*\.env\n/,'chmod 600','1 problem.');
   }finally{await m.stop();}
 });
 test('diagnosis: without a state directory it says how to go on',async()=>{

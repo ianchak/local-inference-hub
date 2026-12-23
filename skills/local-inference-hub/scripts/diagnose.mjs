@@ -98,7 +98,8 @@ for (let directory = state; ; directory = dirname(directory)) {
 }
 if (/onedrive|dropbox|icloud|google drive/i.test(state)) problem('it is in a synchronised folder, which can damage the database', 'move it to a local directory while the hub is stopped');
 const envPath = join(state, '.env');
-if (process.platform !== 'win32') for (const path of [envPath, configPath]) {
+// Whoever cannot enter the directory cannot read what is in it.
+if (process.platform !== 'win32' && statSync(state).mode & 0o077) for (const path of [envPath, join(state, '.env.dashboard')]) {
   if (existsSync(path) && statSync(path).mode & 0o077) problem('other accounts can read ' + path, 'chmod 600 ' + path);
 }
 
