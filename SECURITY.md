@@ -14,6 +14,6 @@ Include the version/commit, affected component, reproduction in an isolated test
 
 ## Deployment boundaries
 
-The gateway is intended for a trusted, single-operator LAN. Do not expose it directly to the internet or share authenticated CLI access with unauthorized users. Use verified HTTPS, source IP restrictions, separate bearer credentials, a dedicated OS identity and restricted workspaces. Treat job results, local databases, backups, and config files as sensitive. The Docker dashboard has a restricted token and no access to the worker's CLI sessions or database.
+The gateway is intended for a trusted, single-operator LAN. Do not expose it directly to the internet or share authenticated CLI access with unauthorized users. Use verified HTTPS with source IP restrictions, or the [outgoing server connection](docs/connect.md), and separate bearer credentials, a dedicated OS identity and restricted workspaces. Treat job results, local databases, backups, and config files as sensitive. The Docker dashboard has a restricted token and no access to the worker's CLI sessions or database.
 
 Provider-side subscription rules and billing controls remain the operator's responsibility. The project is not a vendor quota bypass or an exact invoice calculator.

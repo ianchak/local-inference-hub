@@ -15,8 +15,10 @@ const settings=z.object({
   sessionMinutes:z.number().int().min(5).max(1440).default(480)
 }).superRefine((s,ctx)=>{
   const hub=new URL(s.hubUrl),origin=new URL(s.origin);
-  if(hub.protocol!=='https:'||hub.username||hub.password||hub.pathname!=='/'||hub.search||hub.hash)ctx.addIssue({code:'custom',message:'HUB_URL must be an HTTPS origin without credentials or path'});
-  if(origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash||!(origin.protocol==='https:'||origin.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(origin.hostname)))ctx.addIssue({code:'custom',message:'DASHBOARD_ORIGIN must be an HTTPS origin (HTTP only for localhost)'});
+  const local=(u:URL)=>u.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(u.hostname);
+  // Plain HTTP stays on this machine: it is how the gateway listens by default.
+  if(!(hub.protocol==='https:'||local(hub))||hub.username||hub.password||hub.pathname!=='/'||hub.search||hub.hash)ctx.addIssue({code:'custom',message:'HUB_URL must be an HTTPS origin without credentials or path (HTTP only for a hub on this machine)'});
+  if(origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash||!(origin.protocol==='https:'||local(origin)))ctx.addIssue({code:'custom',message:'DASHBOARD_ORIGIN must be an HTTPS origin (HTTP only for localhost)'});
   if(s.password===s.token)ctx.addIssue({code:'custom',message:'Dashboard password and hub token must differ'});
 });
 export type DashboardSettings=z.infer<typeof settings>;

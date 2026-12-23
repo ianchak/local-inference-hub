@@ -51,6 +51,12 @@ test('setup guides expose real commands and navigate without horizontal document
     await expect(article).toContainText(command);
   }
   expect(await page.locator('html').evaluate((el: {scrollWidth:number;clientWidth:number})=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  await page.goto(base+'/docs/connect');
+  await expect(page.getByRole('heading',{name:'Connect a server without an open port'})).toBeVisible();
+  for(const command of ['local-inference-hub.cmd connect key','connect-server.sh setup','--unix-socket','LocalInferenceHubConnection'])await expect(article).toContainText(command);
+  await expect(page.locator('.system-flow')).toContainText('Opened by the worker');
+  await page.screenshot({path:'test-results/docs-connect-mobile.png',fullPage:true});
+  expect(await page.locator('html').evaluate((el: {scrollWidth:number;clientWidth:number})=>el.scrollWidth<=el.clientWidth)).toBe(true);
   await page.goto(base+'/docs/providers');
   await expect(page.locator('article.prose')).toContainText('llama-server.exe');
   await page.goto(base+'/docs/dashboard');

@@ -15,6 +15,12 @@ Usage: local-inference-hub <command>
   start                 Start the gateway in the current working directory.
   dashboard             Start the dashboard using .env.dashboard.
   backup [destination]  Create and verify a SQLite ledger backup.
+  connect key           Prepare a connection to a server that should use this
+                        hub, and show what to run there.
+  connect setup <server> <fingerprint>
+                        Confirm the server, save the settings and try them.
+  connect               Keep the connection open. Services on the server reach
+                        this hub through one Unix socket; no port is open here.
   --help                Show this help.
   --version             Show the installed version.
 
@@ -74,6 +80,10 @@ try {
     loadEnv('.env');
     const { backupLedger } = await import(new URL('dist/runtime/scripts/backup.js', packageRoot));
     await backupLedger(args[0]);
+  } else if (command === 'connect') {
+    loadEnv('.env');
+    const { connect } = await import(new URL('dist/runtime/src/connect.js', packageRoot));
+    await connect(args, fileURLToPath(new URL('scripts/connect-server.sh', packageRoot)));
   } else {
     throw new Error('Invalid command or arguments. Run local-inference-hub --help.');
   }

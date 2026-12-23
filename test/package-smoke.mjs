@@ -50,7 +50,7 @@ try {
     'dist/runtime/scripts/backup.js','dist/dashboard/index.html','dist/dashboard/THIRD_PARTY_NOTICES.txt','gateway.config.example.json','LICENSE','README.md']) {
     assert.ok(files.includes(required), 'missing packaged file: ' + required);
   }
-  assert.ok(files.every(f => /^(bin\/local-inference-hub\.js$|dist\/runtime\/.*\.js$|dist\/dashboard\/|docs\/|scripts\/(configure-firewall|smoke-test)\.ps1$|(?:\.env(?:\.dashboard)?\.example|gateway\.config\.example\.json|package\.json|README\.md|LICENSE|CHANGELOG\.md|CONTRIBUTING\.md|CODE_OF_CONDUCT\.md|SECURITY\.md)$)/.test(f)),
+  assert.ok(files.every(f => /^(bin\/local-inference-hub\.js$|dist\/runtime\/.*\.js$|dist\/dashboard\/|docs\/|scripts\/(configure-firewall|smoke-test)\.ps1$|scripts\/connect-server\.sh$|(?:\.env(?:\.dashboard)?\.example|gateway\.config\.example\.json|package\.json|README\.md|LICENSE|CHANGELOG\.md|CONTRIBUTING\.md|CODE_OF_CONDUCT\.md|SECURITY\.md)$)/.test(f)),
     'Unexpected package contents: ' + files.join(', '));
   const tarball = join(temp, pack.filename);
   const install = join(temp, 'fresh install'), worker = join(temp, 'worker state'), dashboard = join(temp, 'dashboard state');
@@ -60,7 +60,8 @@ try {
   const cli = join(install, 'node_modules', 'local-inference-hub', 'bin', 'local-inference-hub.js');
   const cliCall = (args, cwd) => execFileSync(process.execPath, [cli, ...args], { cwd, env: cleanEnv, encoding: 'utf8', timeout: 15000 });
   assert.equal(npm(['exec', '--offline', '--', 'local-inference-hub', '--version'], install).trim(), version);
-  assert.match(cliCall(['--help'], worker), /init[\s\S]+dashboard[\s\S]+backup/);
+  assert.match(cliCall(['--help'], worker), /init[\s\S]+dashboard[\s\S]+backup[\s\S]+connect/);
+  assert.throws(() => cliCall(['connect'], worker), /state directory/);
   assert.throws(() => cliCall(['start', '--invalid'], worker));
   cliCall(['init'], worker);
   const env = readFileSync(join(worker, '.env'), 'utf8');
@@ -75,6 +76,12 @@ try {
   assert.throws(() => cliCall(['init'], worker));
   assert.equal(readFileSync(configPath, 'utf8'), before);
   assert.equal(readFileSync(join(worker, '.env'), 'utf8'), env);
+  // The connection to a server: its key once, and the packaged script for the server.
+  const connectKey = cliCall(['connect', 'key'], worker);
+  assert.match(connectKey, /connect-server\.sh setup --key 'ssh-ed25519 [A-Za-z0-9+/]{68} hub-worker'/);
+  assert.ok(existsSync(connectKey.match(/^1\. Copy this script there: (.+)$/m)[1]));
+  assert.equal(cliCall(['connect', 'key'], worker), connectKey);
+  assert.throws(() => cliCall(['connect'], worker), /No server is set up yet/);
   config.port = await port();
   writeFileSync(configPath, JSON.stringify(config));
   const gateway = run(cli, ['start'], worker);

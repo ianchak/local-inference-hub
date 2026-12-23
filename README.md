@@ -8,11 +8,11 @@
 
 Connect authorized Codex CLI and Claude Code sessions, local LLM servers and OpenAI-compatible API providers to your studio or homelab from one gateway. Monitor usage, enforce per-provider budgets, queue jobs and operate them through an isolated Docker dashboard.
 
-Run the worker natively on Windows (where your official CLIs are authenticated) and connect remotely from an Ubuntu orchestration server or other trusted LAN clients. The dashboard and worker operate independently, with verified HTTPS and separately scoped credentials. No scraping, OAuth token extraction, or unofficial provider protocols.
+Run the worker natively on Windows (where your official CLIs are authenticated) and connect remotely from an Ubuntu orchestration server or other trusted LAN clients. The worker can listen on the LAN with verified HTTPS, or [connect out to your server over SSH](docs/connect.md) with no open port at all. The dashboard and worker operate independently, with separately scoped credentials. No scraping, OAuth token extraction, or unofficial provider protocols.
 
 **Release series 0.4.x — npm distribution and community releases.** Automated coverage includes Windows, Ubuntu, Docker and browser workflows, using mocked providers and fixture subprocesses. Target-machine TLS, network configuration and official CLI compatibility still require local acceptance testing.
 
-[Full installation guide](docs/windows.md) · [Provider setup](docs/providers.md) · [Docker dashboard setup](docs/dashboard.md) · [Budget operations](docs/budgets.md) · [Hermes integration](docs/hermes.md)
+[Full installation guide](docs/windows.md) · [Connect a server](docs/connect.md) · [Provider setup](docs/providers.md) · [Docker dashboard setup](docs/dashboard.md) · [Budget operations](docs/budgets.md) · [Hermes integration](docs/hermes.md)
 
 ## Architecture
 
@@ -38,6 +38,7 @@ flowchart TD
 - Atomic provider-wide daily/monthly request and metered-dollar reservations, per-route daily ceilings.
 - Persistent provider/model usage and conservative settlement when upstream usage is missing; admin-only budget adjustment and verified-charge reconciliation.
 - Source IP allowlist, bearer auth, optional TLS (required by default on LAN), separate admin token, explicit provider/model/project allowlists.
+- Built-in server connection: the worker opens an SSH connection that ends in one Unix socket on your server, with no open port, certificate or fixed address on the worker.
 - Authenticated metrics, history, budget audit, liveness/readiness, verified SQLite backup script.
 - Docker-hosted React dashboard with live usage, budgets, job metadata, secure sessions and audited budget editing.
 - No automatic retries or paid fallback, no credential forwarding to clients.
@@ -169,6 +170,7 @@ Use `stream: true` for SSE. The gateway asks compatible upstreams to include usa
 
 - [Docker dashboard setup and network/firewall configuration](docs/dashboard.md)
 - [Windows deployment and recovery](docs/windows.md)
+- [Server connection without an open port](docs/connect.md)
 - [Hermes integration](docs/hermes.md)
 - [Usage monitoring and budget operations](docs/budgets.md)
 - [Security review and acceptance checklist](docs/production-review.md)

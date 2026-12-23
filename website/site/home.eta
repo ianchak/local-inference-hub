@@ -29,6 +29,9 @@
         ['Docker dashboard','/docs/dashboard','Monitor running jobs, usage and budget limits from your browser.'],
         ['Usage and budgets','/docs/budgets','Understand request ceilings, spend reservations and reconciliation.'],
         ['Windows deployment','/docs/windows','Configure official CLIs, TLS, firewall access and scheduled startup.'],
+        ['Connect a server','/docs/connect','Give services on your server access over SSH, with no open port on the worker.'],
+        ['Provider setup','/docs/providers','Add CLI routes, local llama.cpp and metered API providers.'],
+        ['Hermes integration','/docs/hermes','Hand jobs to the hub from an agent orchestration server.'],
         ['Security and reliability','/docs/production','Review production acceptance, recovery and known limitations.']
       ]) { %><a class="guide-card" href="<%= stati.url(href) %>"><h3><%= title %> <span aria-hidden="true">↗</span></h3><p><%= desc %></p></a><% } %>
     </div>

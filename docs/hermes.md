@@ -1,5 +1,7 @@
 # Hermes integration
 
+The examples here use the worker's LAN listener. With a [server connection](connect.md) you use its socket instead, and need no URL or CA certificate.
+
 There are two deliberately separate interfaces. Before configuring Hermes, complete the [worker setup](windows.md) and enable the desired routes using [provider configuration](providers.md). On the orchestration server, install curl and jq (`sudo apt install curl jq` on Ubuntu) and save the trusted public CA certificate. From Bash:
 
 ```bash

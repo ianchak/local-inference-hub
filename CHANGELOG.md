@@ -1,5 +1,13 @@
 # Changelog
 
+## Server connection without an open port (0.4.x)
+
+- Add `local-inference-hub connect`: the worker opens an SSH connection to a server and keeps it open. Services there reach the hub through one Unix socket, so the worker needs no open port, certificate, firewall rule or fixed address.
+- Add `scripts/connect-server.sh` for the server. It creates an account that can place the socket and do nothing else, and takes its sshd rule back if sshd does not accept or apply it.
+- Show the connection in the dashboard: its state and duration, server, account and socket, reconnects and the last problem.
+- Accept a hub on the same machine over plain HTTP in the native dashboard, as the hub listens by default.
+- Test the whole way against a real OpenSSH server in CI.
+
 ## Deployment and CLI compatibility follow-up (0.4.x)
 
 - Complete end-to-end Windows, provider, TLS, firewall, Docker and orchestration setup guides with exact commands.

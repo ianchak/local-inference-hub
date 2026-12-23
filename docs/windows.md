@@ -138,6 +138,8 @@ If script execution is prohibited, use the manual job submission and polling com
 
 ## 4. Reserve a LAN IP and create TLS certificates
 
+> If only services on one server use the hub, [connect out to that server](connect.md) instead. The hub then stays on loopback, and you can skip sections 4 to 6.
+
 Use your router's DHCP reservation feature to give the desktop a stable address. The example uses worker `192.168.1.50` and trusted Linux host `192.168.20.10`; replace both throughout. Verify the actual address and Windows network profile:
 
 ```powershell

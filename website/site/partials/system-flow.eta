@@ -1,6 +1,7 @@
 <%
 const flows = {
   "/docs/gateway": { title: "Request lifecycle", steps: [["Client","Bearer authentication"],["Gateway","Validate and reserve"],["Provider","Execute inference/job"],["Ledger","Settle and report"]] },
+  "/docs/connect": { title: "Path of a request", steps: [["Service on your server","Worker token"],["Unix socket","One group may use it"],["SSH connection","Opened by the worker"],["Hub","Listens on loopback only"]] },
   "/docs/budgets": { title: "Budget admission", steps: [["Reserve","Check day + month"],["Execute","Provider request"],["Settle","Usage or conservative estimate"],["Reconcile","Verified charge, admin only"]] },
   "/docs/dashboard": { title: "Isolated dashboard", steps: [["Browser","Dashboard password"],["Docker dashboard","Scoped hub token"],["Gateway","Verified HTTPS"],["SQLite ledger","Usage and budgets"]] }
 };

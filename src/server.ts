@@ -4,6 +4,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
 import { z } from 'zod';
 import { type Config, type BudgetPolicy, jobSchema, budgetLimits, budgetPolicy, normalizeIp } from './config.ts';
+import { readConnection, type ConnectionStatus } from './connection-status.ts';
 import { type Runner } from './cli.ts';
 import { Jobs } from './jobs.ts';
 import { HttpError } from './errors.ts';
@@ -21,7 +22,7 @@ const chatSchema=z.object({
 }).strict();
 const err=(status:number,message:string)=>new HttpError(status,message);
 function take<T>(parsed:z.ZodSafeParseResult<T>):T {if(!parsed.success)throw err(400,'Invalid request: '+parsed.error.issues.map(i=>i.path.join('.')+': '+i.message).join('; '));return parsed.data;}
-export async function makeServer(config:Config,opts:{token?:string;runner?:Runner;fetcher?:typeof fetch;logger?:boolean;adminToken?:string;databasePath?:string;dashboardToken?:string}={}):Promise<FastifyInstance>{
+export async function makeServer(config:Config,opts:{token?:string;runner?:Runner;fetcher?:typeof fetch;logger?:boolean;adminToken?:string;databasePath?:string;dashboardToken?:string;connection?:()=>ConnectionStatus|null}={}):Promise<FastifyInstance>{
   const token=opts.token??process.env[config.tokenEnv];
   if(!token || token.length<32)throw new Error('Provide a gateway bearer token of at least 32 characters');
   const adminToken=opts.adminToken??process.env[config.adminTokenEnv];
@@ -29,6 +30,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   const dashboardToken=opts.dashboardToken??process.env[config.dashboardTokenEnv];
   if(dashboardToken&&(dashboardToken.length<32||dashboardToken===token||dashboardToken===adminToken))throw new Error('Dashboard token must be distinct and at least 32 characters');
   const dashboardExpected=dashboardToken?digest('Bearer '+dashboardToken):undefined;
+  const connection=opts.connection??(()=>readConnection(process.cwd()));
   const app=Fastify({logger:opts.logger===false?false:{redact:['req.headers.authorization','headers.authorization','authorization']},logController:new LogController({disableRequestLogging:true}),bodyLimit:1024*1024,requestTimeout:30000,
     ...(config.tls?{https:{key:readFileSync(config.tls.keyFile),cert:readFileSync(config.tls.certFile)}}:{})});
   // Bound unauthenticated slow headers and idle connection pressure without
@@ -239,7 +241,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   });
   app.get('/v1/dashboard/snapshot',async()=>{
     const snapshot=usage.snapshot();
-    return {generatedAt:new Date().toISOString(),usage:snapshot,history:usage.history(),providers:providers(snapshot.providers),jobs:usage.listJobs('all',Math.min(config.maxRetained,200)),activeJobs:usage.listJobs('active',config.maxQueued+config.maxRetained),stats:{...jobs.stats(),inferenceRunning:activeInference},healthy:usage.healthy,closing};
+    return {generatedAt:new Date().toISOString(),usage:snapshot,history:usage.history(),providers:providers(snapshot.providers),jobs:usage.listJobs('all',Math.min(config.maxRetained,200)),activeJobs:usage.listJobs('active',config.maxQueued+config.maxRetained),stats:{...jobs.stats(),inferenceRunning:activeInference},connection:connection(),healthy:usage.healthy,closing};
   });
   app.put<{Params:{id:string}}>('/v1/dashboard/budgets/:id',async req=>{
     const body=take(z.object({expected:budgetPolicy,limits:budgetLimits.extend({paused:z.boolean()})}).strict().safeParse(req.body));

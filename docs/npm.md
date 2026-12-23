@@ -6,7 +6,7 @@ The MIT-licensed `local-inference-hub` npm package is a standalone CLI applicati
 
 For the recommended desktop-and-LAN-server topology, follow this sequence in order:
 
-1. [Windows worker: full installation](windows.md) — prerequisites, provider authentication, private state, executable paths, local test, certificates, DHCP/firewall, HTTPS and logon startup.
+1. [Windows worker: full installation](windows.md) — prerequisites, provider authentication, private state, executable paths, local test, certificates, DHCP/firewall, HTTPS and logon startup. If only services on one server use the hub, [connect out to it](connect.md) instead of opening a port.
 2. [Provider configuration](providers.md) — local llama.cpp, paid API models, or official CLI job routes.
 3. [Docker dashboard](dashboard.md) — Linux host, credentials, Compose and secure browser access.
 4. [Hermes/client integration](hermes.md) — verify connectivity, send requests, poll jobs and cancel safely.
@@ -53,7 +53,7 @@ DASHBOARD_HUB_TOKEN=replace-with-scoped-worker-dashboard-token
 DASHBOARD_PASSWORD=replace-with-a-different-random-32-character-secret
 ```
 
-Set `NODE_EXTRA_CA_CERTS` to the trusted gateway CA PEM in the environment **before** starting Node if it is not publicly trusted. Do not disable TLS verification. From the dashboard directory run `local-inference-hub dashboard`. Open http://localhost:8788/dashboard/ using a local browser or SSH tunnel. For remote browser access, configure the HTTPS reverse proxy and exact origin as described in the dashboard deployment guide.
+For a hub on the same machine with its default loopback listener, use `HUB_URL=http://127.0.0.1:8787`; plain HTTP is accepted only there. Otherwise set `NODE_EXTRA_CA_CERTS` to the trusted gateway CA PEM in the environment **before** starting Node if it is not publicly trusted. Do not disable TLS verification. From the dashboard directory run `local-inference-hub dashboard`. Open http://localhost:8788/dashboard/ using a local browser or SSH tunnel. For remote browser access, configure the HTTPS reverse proxy and exact origin as described in the dashboard deployment guide.
 
 ## Upgrades and backups
 
