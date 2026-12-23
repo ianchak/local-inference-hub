@@ -18,9 +18,10 @@ export class CliFailure extends Error {
   readonly reason?:CliReason;
   constructor(message:string,usage?:UsageReport,reason?:CliReason){super(message);this.usage=usage;this.reason=reason;}
 }
-const refused=(name:'Codex'|'Claude',message:unknown,fallback:string,usage?:UsageReport)=>{
+export const refusal=(provider:'codex'|'claude',reason:CliReason,usage?:UsageReport)=>new CliFailure((provider==='codex'?'Codex':'Claude')+' '+reasonText[reason],usage,reason);
+const refused=(provider:'codex'|'claude',message:unknown,fallback:string,usage?:UsageReport)=>{
   const reason=failureReason(message);
-  return new CliFailure(reason?name+' '+reasonText[reason]:fallback,usage,reason);
+  return reason?refusal(provider,reason,usage):new CliFailure(fallback,usage);
 };
 export class CliTerminationUncertain extends Error {
   constructor(){super('CLI termination could not be confirmed');}
@@ -88,7 +89,7 @@ export function parseCodex(stdout: string): Result {
     if (!line.trim()) continue;
     const event = JSON.parse(line);
     if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') text = event.item.text;
-    if (event.type === 'turn.failed' || event.type === 'error') throw refused('Codex', event.error?.message ?? event.message, 'Codex reported an unsuccessful turn');
+    if (event.type === 'turn.failed' || event.type === 'error') throw refused('codex', event.error?.message ?? event.message, 'Codex reported an unsuccessful turn');
     if (event.type === 'turn.completed') {
       completed = true;
       usage = {inputTokens:event.usage?.input_tokens, outputTokens:event.usage?.output_tokens, ...(typeof event.usage?.cached_input_tokens==='number'?{cachedInputTokens:event.usage.cached_input_tokens}:{})};
@@ -101,7 +102,7 @@ export function parseClaude(stdout: string): Result {
   const event = JSON.parse(stdout);
   const u=event.usage;
   const usage:UsageReport={inputTokens:typeof u?.input_tokens==='number'?u.input_tokens+(u.cache_creation_input_tokens??0)+(u.cache_read_input_tokens??0):undefined,cachedInputTokens:u?.cache_read_input_tokens,outputTokens:u?.output_tokens,costUsd:event.total_cost_usd};
-  if (event.is_error || event.subtype !== 'success' || typeof event.result !== 'string') throw refused('Claude',event.result,'Claude did not return a successful answer',usage);
+  if (event.is_error || event.subtype !== 'success' || typeof event.result !== 'string') throw refused('claude',event.result,'Claude did not return a successful answer',usage);
   return {text:event.result, usage};
 }
 

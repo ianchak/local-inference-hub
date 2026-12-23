@@ -21,7 +21,7 @@ test('the dashboard with example data',async({page})=>{
     await expect(page.getByRole('heading',{name:'Server connection'})).toBeVisible();
     await page.evaluate('document.activeElement?.blur()');
     // The front page shows what fits a desktop window, the guide the whole page.
-    await page.setViewportSize({width:1440,height:924});
+    await page.setViewportSize({width:1440,height:948});
     await page.screenshot({path:'website/public/dashboard-overview.png'});
     // As tall as the page, so that the menu at the side reaches down to the end.
     const height=Number(await page.evaluate('document.querySelector(".page-footer").getBoundingClientRect().bottom+window.scrollY'))+24;

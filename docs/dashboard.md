@@ -101,12 +101,13 @@ Docker Desktop on Windows is also possible: use an HTTPS hub hostname resolving 
 ## 3. What to expect
 
 - Live provider/route readiness, admitted/completed/failed usage, token counts, and USD charged, reserved, and remaining for metered providers.
+- How full the plan of each subscription is, as its CLI reports it, when its limits reset and [where jobs stop](providers.md#plan-limits-of-codex-and-claude).
 - Daily/monthly UTC request allowances; 14-day interactive usage trends and running/queued workload counts.
 - Recent metadata-only CLI jobs (search and status filter); no prompt or result content. API inference is represented by in-flight counts, not individual job records.
 - The [server connection](connect.md), once one is set up: its state and duration, the server, account and socket, reconnects and the last problem.
 - Edit existing provider limits independently of other providers, pause/resume new admissions, and reject concurrent stale edits. All changes are persisted and audited by the Windows ledger. Lowering a limit does not cancel already admitted work. Pausing immediately cancels queued CLI jobs using that budget provider and blocks new admissions; running work may finish.
 - Explicit offline/stale-data warning. On upstream failure the dashboard cannot change budgets; the native worker continues enforcing its last persisted settings. Sessions expire and are cleared on restart.
-- Subscription quotas/credits are **local request allowances**, not vendor-reported remaining balances. Metered USD is a conservative gateway estimate or reconciled amount; other clients and provider fees may not be reflected.
+- Request allowances are **the hub's own limits**, not the plan's. Plan usage is what the CLI said last, up to 10 minutes ago. Metered USD is a conservative gateway estimate or reconciled amount; other clients and provider fees may not be reflected.
 
 ## 4. Acceptance and maintenance
 

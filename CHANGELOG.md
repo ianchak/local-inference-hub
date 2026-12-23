@@ -1,5 +1,12 @@
 # Changelog
 
+## Plan limits of the subscription CLIs (0.4.x)
+
+- Read how full each plan is from the CLI itself: Claude Code's `/usage` command and Codex's app server. No model runs for this, and it does not count against the plan.
+- Stop at the limit: the route becomes `plan_limit`, is not `available` and refuses jobs until the limit resets. A plan that goes on with paid usage stops at 95%. The hub looks again right before a job when a plan is getting full.
+- Return the limits as `plan` in `GET /v1/providers`, and show them in the dashboard with their reset times.
+- Do not start a job whose CLI was signed out or reached its limit while the job was queued.
+
 ## Server connection without an open port (0.4.x)
 
 - Add `local-inference-hub connect`: the worker opens an SSH connection to a server and keeps it open. Services there reach the hub through one Unix socket, so the worker needs no open port, certificate, firewall rule or fixed address.
@@ -9,13 +16,13 @@
 - The dashboard's corner says something only when updates are paused or the hub is degraded or stopping.
 - Show the dashboard with example data on the documentation site; `npm run docs:screenshot` makes the pictures.
 - Test the whole way against a real OpenSSH server in CI.
+
 ## Compatibility with the installed CLIs (0.4.x)
 
 - Pass Codex's options after its `exec` subcommand. Codex rejects `--ignore-user-config` in front of it, so every Codex job failed.
 - Add `answerOnly` for Codex routes, on in the new-installation template: its file, command, web, app and image tools are switched off. Read-only mode alone still lets Codex read whatever the worker account can read.
-- Ask the CLIs whether they are signed in (`codex login status`, `claude auth status`; local, no plan usage). A signed-out CLI shows as `signed_out`, is not `available` and refuses jobs before anything is reserved. A job refused at the plan limit makes its CLI `plan_limit` for 15 minutes.
+- Ask the CLIs whether they are signed in (`codex login status`, `claude auth status`; local, no plan usage). A signed-out CLI shows as `signed_out`, is not `available` and refuses jobs before anything is reserved. A job that the CLI refuses at its plan limit makes it `plan_limit` for 15 minutes.
 - Say in a failed job whether the CLI was signed out or at its plan limit, still without passing its message on.
-- Accept a hub on the same machine over plain HTTP in the native dashboard, as the hub listens by default.
 - Do not quarantine the worker when a CLI ends by itself at the moment it is stopped.
 - Test stand-ins now reject arguments the official CLIs reject.
 

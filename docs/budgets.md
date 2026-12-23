@@ -42,7 +42,7 @@ The budget identity is independent from model aliases. Map every enabled route t
 
 These request ceilings are illustrative starting defaults, not the vendors' plan limits. Zero is a valid blocking limit. Set dollar budgets yourself: the committed examples deliberately allow no metered spend.
 
-- `billing: subscription`: use official signed-in CLI; request admission limits are enforced, reported token counts and nominal Claude cost are telemetry only. A CLI job may use many model calls and the actual service's five-hour/weekly limits may be reached earlier. There is no reliable vendor remaining-plan balance available via this gateway. Disable paid overage and automatic reload independently.
+- `billing: subscription`: use official signed-in CLI; request admission limits are enforced, reported token counts and nominal Claude cost are telemetry only. A CLI job may use many model calls and the actual service's five-hour/weekly limits may be reached earlier: the hub [reads them from the CLI](providers.md#plan-limits-of-codex-and-claude) and stops there. Disable paid overage and automatic reload independently.
 - `billing: metered`: monthly USD cap required; daily USD cap optional. Set daily/monthly request ceilings too. API routes require HTTPS, API key and a configured positive price tariff. Metered Codex CLI is intentionally rejected: the gateway cannot bound its internal calls well enough. Use API inference or a subscription job route separately.
 - `billing: local`: loopback-only, no API key. Request ceilings regulate resource use; no dollar accounting for electricity.
 

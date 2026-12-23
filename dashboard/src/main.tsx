@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import type { FormEvent, CSSProperties } from 'react';
 import { Activity, LayoutDashboard, Server, ListTodo, ChartNoAxesCombined, Settings2, RefreshCw, LogOut, CircleDollarSign, Cpu, Zap, Clock, AlertCircle, Search, X, Database, ShieldCheck, Menu, LockKeyhole, Terminal, Radio, Wallet, ChevronDown, ChevronUp, ArrowUpRight, Check, CircleHelp, Cable } from 'lucide-react';
-import type { Snapshot, Session, Period, Provider, Policy, HistoryRow, Job, Connection } from './types';
+import type { Snapshot, Session, Period, Provider, Policy, HistoryRow, Job, Connection, Plan } from './types';
 import './style.css';
 
 const money=(n:number|null|undefined)=>n==null?'—':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:n!==0&&Math.abs(n)<0.01?4:2,maximumFractionDigits:n!==0&&Math.abs(n)<0.01?6:2}).format(n);
@@ -10,6 +10,10 @@ const number=(n:number)=>new Intl.NumberFormat('en-US').format(n);
 const compact=(n:number)=>new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1}).format(n);
 const fmtDate=(date:string)=>new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(date));
 const fmtTime=(date:string)=>new Intl.DateTimeFormat('en-US',{hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(new Date(date));
+const elapsed=(from:string,to:string)=>{
+  const sec=Math.max(0,Math.floor((Date.parse(to)-Date.parse(from))/1000));
+  return sec<60?sec+'s':sec<3600?Math.floor(sec/60)+'m '+sec%60+'s':sec<86400?Math.floor(sec/3600)+'h '+Math.floor(sec%3600/60)+'m':Math.floor(sec/86400)+'d '+Math.floor(sec%86400/3600)+'h';
+};
 const titleCase=(s:string)=>s.replace(/[-_]/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const providerName=(id:string)=>({'codex':'Codex','claude':'Claude Code','local':'Local inference','openai-api':'OpenAI API','anthropic-api':'Anthropic API'} as Record<string,string>)[id]??titleCase(id);
 const COLORS=['#58cba7','#808cfb','#eebc78','#62adf7','#df92d7','#9ea9bf','#b8d869','#ec8b92'];
@@ -34,10 +38,22 @@ function Loading(){return <main className="login-page"><div className="loading">
 function Metric({icon:Icon,label,value,detail,accent}:{icon:typeof Activity;label:string;value:string;detail:string;accent:string}){
   return <div className="metric"><div className="metric-top"><span>{label}</span><div className={'metric-icon '+accent}><Icon size={19}/></div></div><div className="metric-value">{value}</div><span className="metric-detail">{detail}</span></div>;
 }
-function Progress({value,max,kind='requests'}:{value:number;max:number;kind?:string}){
+function Progress({value,max,kind='requests',stop=max,name=kind==='usd'?'Budget used':'Request allowance used'}:{value:number;max:number;kind?:string;stop?:number;name?:string}){
   const pct=max>0?Math.min(value/max*100,100):value>0?100:0;
-  const tone=max>0&&value>=max||max===0?'danger':pct>=80?'warning':kind==='usd'?'money':'normal';
-  return <div className="progress" role="progressbar" aria-label={kind==='usd'?'Budget used':'Request allowance used'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><div className={tone} style={{width:pct+'%'}}/></div>;
+  const tone=max>0&&value>=stop||max===0?'danger':pct>=80?'warning':kind==='usd'?'money':'normal';
+  return <div className="progress" role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><div className={tone} style={{width:pct+'%'}}/></div>;
+}
+const planStop=(p:Plan)=>p.paidBeyond?95:100;
+/** How full the subscription is, for the limits that stop jobs. */
+function PlanBars({plan}:{plan:Plan}){
+  return <div className="plan-bars">{plan.limits.filter(l=>l.stopsJobs).slice(0,2).map(l=><div key={l.name} title={l.resetsAt?'Resets '+fmtDate(l.resetsAt):undefined}>
+    <div className="plan-line"><span>{l.name}</span><strong>{Math.round(l.usedPercent)}% used</strong></div><Progress value={l.usedPercent} max={100} stop={planStop(plan)} name={'Plan used: '+l.name}/>
+    {l.resetsAt&&l.usedPercent>=planStop(plan)&&<small>Resets {fmtDate(l.resetsAt)}</small>}</div>)}</div>;
+}
+function PlanDetails({plan,name,now}:{plan:Plan;name:string;now:string}){
+  return <div className="plan-details"><div className="detail-grid">{plan.limits.map(l=><div key={l.name}><span>{l.name}</span><strong>{Math.round(l.usedPercent)}% used</strong>
+    <small>{[l.resetsAt?'resets '+fmtDate(l.resetsAt):'',l.stopsJobs?'':'for one model only'].filter(Boolean).join(' · ')}</small></div>)}</div>
+    <p>Plan usage as {name} reports it, {elapsed(plan.checkedAt,now)} ago. Jobs stop at {planStop(plan)}%{plan.paidBeyond?', before this plan goes on with paid usage':''}.</p></div>;
 }
 function ProviderRows({snap,period,onEdit,readOnly}:{snap:Snapshot;period:Period;onEdit:(p:Provider)=>void;readOnly:boolean}){
   const [expanded,setExpanded]=useState<Set<string>>(new Set());
@@ -46,7 +62,7 @@ function ProviderRows({snap,period,onEdit,readOnly}:{snap:Snapshot;period:Period
   return <section className="panel provider-panel" id="providers">
     <div className="panel-heading"><div><h2>Providers & budgets</h2><p>{pList.length} configured budget {pList.length===1?'group':'groups'} · {period==='daily'?'Today':'This month'} (UTC)</p></div><Wallet size={20} className="heading-icon"/></div>
     {pList.length===0?<div className="empty"><Server size={28}/><strong>No provider budgets configured</strong><p>Add budget groups to the gateway configuration.</p></div>:<div className="provider-list">
-      <div className="provider-head"><span>Provider</span><span>Request allowance</span><span>Spend budget</span><span/></div>
+      <div className="provider-head"><span>Provider</span><span>Request allowance</span><span>Spend or plan usage</span><span/></div>
       {pList.map(p=>{
         const a=p[period],routes=snap.providers.filter(r=>r.budgetProvider===p.id);
         const status=p.policy.paused?'paused':routes.length===0?'disabled':routes.some(r=>r.available)?'configured':routes.some(r=>r.status==='budget_exhausted')?'budget_exhausted':routes[0].status;
@@ -55,19 +71,19 @@ function ProviderRows({snap,period,onEdit,readOnly}:{snap:Snapshot;period:Period
         const cap=period==='daily'?p.policy.dailyUsd:p.policy.monthlyUsd;
         const remaining=period==='daily'?p.remaining.dailyUsd:p.remaining.monthlyUsd;
         const spend=a.chargedUsd+a.reservedUsd;
-        const open=expanded.has(p.id);
+        const open=expanded.has(p.id),plan=routes.find(r=>r.plan)?.plan;
         return <div key={p.id} className="provider-block">
           <div className="provider-row">
             <div className="provider-ident"><div className="provider-avatar" style={{'--provider-color':colorFor(p.id,pList)} as CSSProperties}>{p.policy.billing==='local'?<Cpu size={21}/>:p.policy.billing==='subscription'?<Terminal size={20}/>:<Zap size={21}/>}</div><div className="provider-name"><strong>{providerName(p.id)}</strong><Pill status={status} text={status==='disabled'?'No enabled routes':undefined}/></div></div>
             <div className="allowance"><div className="row-label"><strong>{number(rest)}</strong><span>of {number(max)} left</span></div><Progress value={a.requests} max={max}/><small>{number(a.requests)} admitted</small></div>
-            <div className="allowance spend">{p.policy.billing==='metered'?<><div className="row-label"><strong>{remaining===null?money(spend):money(remaining)}</strong><span>{cap===undefined?'used · no cap':'of '+money(cap)+' left'}</span></div>{cap!==undefined&&<Progress value={spend} max={cap} kind="usd"/>}<small>{money(a.chargedUsd)} charged · {money(a.reservedUsd)} held</small></>:<><div className="billing-label">{p.policy.billing==='subscription'?'Subscription':'Local compute'}</div><small>{p.policy.billing==='subscription'?(a.reportedCostUsd>0?money(a.reportedCostUsd)+' nominal cost':'Vendor balance unavailable'):'No API charges'}</small></>}</div>
+            <div className="allowance spend">{p.policy.billing==='metered'?<><div className="row-label"><strong>{remaining===null?money(spend):money(remaining)}</strong><span>{cap===undefined?'used · no cap':'of '+money(cap)+' left'}</span></div>{cap!==undefined&&<Progress value={spend} max={cap} kind="usd"/>}<small>{money(a.chargedUsd)} charged · {money(a.reservedUsd)} held</small></>:plan?<PlanBars plan={plan}/>:<><div className="billing-label">{p.policy.billing==='subscription'?'Subscription':'Local compute'}</div><small>{p.policy.billing==='subscription'?(a.reportedCostUsd>0?money(a.reportedCostUsd)+' nominal cost':'Plan usage unknown'):'No API charges'}</small></>}</div>
             <div className="provider-actions"><button className="edit-button" disabled={readOnly} title={readOnly?"Reconnect to a healthy hub before editing":undefined} onClick={()=>onEdit(p)} aria-label={'Edit '+providerName(p.id)+' budget'}><Settings2 size={16}/><span>Edit</span></button><button className="icon-button details-btn" onClick={()=>toggle(p.id)} aria-expanded={open} aria-label={(open?'Hide':'Show')+' '+providerName(p.id)+' details'}>{open?<ChevronUp size={18}/>:<ChevronDown size={18}/>}</button></div>
           </div>
-          {open&&<div className="provider-expanded"><div className="detail-grid"><div><span>Input tokens</span><strong>{number(a.inputTokens)}</strong></div><div><span>Output tokens</span><strong>{number(a.outputTokens)}</strong></div><div><span>Failed / throttled</span><strong>{number(a.failed)} / {number(a.rateLimited)}</strong></div><div><span>Unknown-cost runs</span><strong>{number(a.unknown)}</strong></div></div><div className="route-list">{routes.length?routes.map(r=><div key={r.route+':'+r.id}><span>{r.route==='cli'?'CLI':'API'} · {r.id}{r.routeDailyRequestsRemaining!==undefined?' · '+number(r.routeDailyRequestsRemaining)+' today left':''}</span><Pill status={r.status}/></div>):<span>No enabled routes mapped to this group.</span>}</div></div>}
+          {open&&<div className="provider-expanded">{plan&&<PlanDetails plan={plan} name={providerName(p.id)} now={snap.generatedAt}/>}<div className="detail-grid"><div><span>Input tokens</span><strong>{number(a.inputTokens)}</strong></div><div><span>Output tokens</span><strong>{number(a.outputTokens)}</strong></div><div><span>Failed / throttled</span><strong>{number(a.failed)} / {number(a.rateLimited)}</strong></div><div><span>Unknown-cost runs</span><strong>{number(a.unknown)}</strong></div></div><div className="route-list">{routes.length?routes.map(r=><div key={r.route+':'+r.id}><span>{r.route==='cli'?'CLI':'API'} · {r.id}{r.routeDailyRequestsRemaining!==undefined?' · '+number(r.routeDailyRequestsRemaining)+' today left':''}</span><Pill status={r.status}/></div>):<span>No enabled routes mapped to this group.</span>}</div></div>}
         </div>;
       })}
     </div>}
-    <div className="panel-footer"><CircleHelp size={15}/><span>Request limits are gateway allowances. Metered costs are estimated or reconciled, not live invoices.</span></div>
+    <div className="panel-footer"><CircleHelp size={15}/><span>Request limits are gateway allowances. Plan usage comes from the CLIs. Metered costs are estimated or reconciled, not live invoices.</span></div>
   </section>;
 }
 type ChartMetric='requests'|'tokens'|'cost';
@@ -96,10 +112,6 @@ function ActivityChart({snap}:{snap:Snapshot}){
     <div className="panel-footer"><Clock size={15}/><span>Selected dates use UTC admission time.</span></div>
   </section>;
 }
-const elapsed=(from:string,to:string)=>{
-  const sec=Math.max(0,Math.floor((Date.parse(to)-Date.parse(from))/1000));
-  return sec<60?sec+'s':sec<3600?Math.floor(sec/60)+'m '+sec%60+'s':sec<86400?Math.floor(sec/3600)+'h '+Math.floor(sec%3600/60)+'m':Math.floor(sec/86400)+'d '+Math.floor(sec%86400/3600)+'h';
-};
 const duration=(job:Job,now:string)=>elapsed(job.startedAt??job.createdAt,job.finishedAt??now);
 const CONNECTION:Record<Connection['state'],{text:string;tone:string}>={connected:{text:'Connected',tone:'configured'},connecting:{text:'Connecting',tone:'queued'},disconnected:{text:'Not connected',tone:'failed'},stopped:{text:'Not running',tone:'paused'}};
 /** The connection that `local-inference-hub connect` keeps to a server. Hidden while none is set up. */

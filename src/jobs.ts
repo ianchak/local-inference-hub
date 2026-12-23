@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { realpathSync, statSync } from 'node:fs';
 import { relative, isAbsolute, sep } from 'node:path';
 import type { Config, JobRequest, Provider } from './config.ts';
-import { runCli, type Result, type Runner, CliFailure, CliTerminationUncertain } from './cli.ts';
+import { runCli, refusal, type Result, type Runner, CliFailure, CliTerminationUncertain } from './cli.ts';
 import { CliStatus } from './cli-status.ts';
 import { Usage } from './usage.ts';
 import { HttpError } from './errors.ts';
@@ -130,9 +130,14 @@ export class Jobs {
   private async run(j:Job) {
     const timeout=setTimeout(()=>{if(!j.cancellation){j.cancellation='timed_out';j.controller?.abort();}},1000*(j.request.timeout??this.config.maxJobSeconds));
     try{
+      const signal=j.controller!.signal;
+      // The CLI may have reached its limit since this job was accepted. Whoever cancels does not wait for the answer.
+      await Promise.race([this.status.beforeJob(j.request.provider),new Promise<void>(done=>signal.addEventListener('abort',()=>done(),{once:true}))]);
+      const refused=this.status.state(j.request.provider);
+      if(j.cancellation||refused){this.finish(j,j.cancellation??'failed',undefined,j.cancellation?undefined:refusal(j.request.provider,refused!).message);return;}
       let result:Result;
       try{
-        result=await this.runner(j.request,this.config.cli[j.request.provider]!,j.cwd,j.controller!.signal);
+        result=await this.runner(j.request,this.config.cli[j.request.provider]!,j.cwd,signal);
         if(Buffer.byteLength(result.text)>512*1024)throw new CliFailure('Final answer exceeds retained result limit',result.usage);
        }catch(error){
         this.status.record(j.request.provider,error instanceof CliFailure?error.reason:undefined,false);

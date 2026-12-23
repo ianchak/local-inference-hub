@@ -8,6 +8,7 @@ import { readConnection, type ConnectionStatus } from './connection-status.ts';
 import { type Runner } from './cli.ts';
 import { Jobs } from './jobs.ts';
 import { CliStatus, type SignInProbe } from './cli-status.ts';
+import { type UsageProbe } from './plan-usage.ts';
 import { HttpError } from './errors.ts';
 import { Usage, type UsageReport } from './usage.ts';
 import { parseUsage, estimateCost, quote, SseUsage } from './inference.ts';
@@ -23,7 +24,7 @@ const chatSchema=z.object({
 }).strict();
 const err=(status:number,message:string)=>new HttpError(status,message);
 function take<T>(parsed:z.ZodSafeParseResult<T>):T {if(!parsed.success)throw err(400,'Invalid request: '+parsed.error.issues.map(i=>i.path.join('.')+': '+i.message).join('; '));return parsed.data;}
-export async function makeServer(config:Config,opts:{token?:string;runner?:Runner;fetcher?:typeof fetch;logger?:boolean;adminToken?:string;databasePath?:string;dashboardToken?:string;connection?:()=>ConnectionStatus|null;signIn?:SignInProbe}={}):Promise<FastifyInstance>{
+export async function makeServer(config:Config,opts:{token?:string;runner?:Runner;fetcher?:typeof fetch;logger?:boolean;adminToken?:string;databasePath?:string;dashboardToken?:string;connection?:()=>ConnectionStatus|null;signIn?:SignInProbe;planUsage?:UsageProbe}={}):Promise<FastifyInstance>{
   const token=opts.token??process.env[config.tokenEnv];
   if(!token || token.length<32)throw new Error('Provide a gateway bearer token of at least 32 characters');
   const adminToken=opts.adminToken??process.env[config.adminTokenEnv];
@@ -39,7 +40,7 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
   app.server.headersTimeout=10_000;
   app.server.maxConnections=256;
   // A replaced runner has no CLI whose sign-in could be asked.
-  const cliStatus=new CliStatus(config,opts.signIn??(opts.runner?async()=>undefined:undefined));
+  const cliStatus=new CliStatus(config,opts.signIn??(opts.runner?async()=>undefined:undefined),opts.planUsage??(opts.runner?async()=>undefined:undefined));
   const usage=new Usage(config,opts.databasePath),jobs=new Jobs(config,usage,opts.runner,cliStatus);
   const maintain=()=>{try{usage.maintain();}catch{app.log.error('Ledger maintenance failed; new work is disabled');}};
   const maintenanceTimer=setInterval(maintain,60*60*1000);maintenanceTimer.unref();
@@ -133,14 +134,14 @@ export async function makeServer(config:Config,opts:{token?:string;runner?:Runne
         (b.policy.billing==='metered'&&((b.remaining.dailyUsd!==null&&b.remaining.dailyUsd<minReserve)||(b.remaining.monthlyUsd!==null&&b.remaining.monthlyUsd<minReserve)||usage.hasUnsettledPriorDay(budgetId)));
       const refused=route==='cli'?cliStatus.state(id as Provider):undefined;
       const status=!usage.healthy?'ledger_unavailable':b.policy.paused?'paused':exhausted?'budget_exhausted':!configured?'missing_configuration':refused??'configured';
-      return {id,route,budgetProvider:budgetId,billing:b.policy.billing,status,routeDailyRequestsRemaining:routeRemaining,available:status==='configured'};
+      return {id,route,budgetProvider:budgetId,billing:b.policy.billing,status,routeDailyRequestsRemaining:routeRemaining,available:status==='configured',...(route==='cli'?{plan:cliStatus.plan(id as Provider)??null}:{})};
     };
     return [
       ...Object.entries(config.cli).filter(([,p])=>p.enabled).map(([id,p])=>describe(id,'cli',p.budgetProvider??id,available(p.executable)&&p.authEnv.every(n=>!!process.env[n]),p.dailyJobLimit,p.reservationUsd??0)),
       ...Object.entries(config.models).filter(([,m])=>m.enabled).map(([id,m])=>describe(id,'api',m.budgetProvider!,!m.apiKeyEnv||!!process.env[m.apiKeyEnv],m.dailyRequestLimit,m.reservationUsd))
     ];
   };
-  app.get('/v1/providers',async()=>{await cliStatus.refresh();return {providers:providers(),note:'Configuration, local budgets and CLI sign-in; a plan limit is known only after a refused job. API routes are not probed'};});
+  app.get('/v1/providers',async()=>{await cliStatus.refresh();return {providers:providers(),note:'Configuration, local budgets, CLI sign-in and plan usage as the CLIs report it. API routes are not probed'};});
   app.get('/health/ready',async(_,reply)=>{
     await cliStatus.refresh();
     const routes=providers(),ready=!closing&&usage.healthy&&routes.some(p=>p.available);

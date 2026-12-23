@@ -23,6 +23,32 @@ Claude subscription jobs use `--safe-mode --restricted` with hooks disabled, str
 
 **Turning a source on and off.** Pause or resume a provider in the dashboard; it applies at once and survives a restart. `GET /v1/providers` tells clients what is available now, including whether a subscription CLI is signed in. Verify each supported flag on your installed official version, and run a real smoke test with the intended worker account before automating.
 
+## Plan limits of Codex and Claude
+
+The hub asks each subscription CLI how full its plan is: Claude Code with its `/usage` command, Codex through `codex app-server`. No model runs for this, and it does not count against the plan. The dashboard shows the answer, and `GET /v1/providers` returns it as `plan`:
+
+```json
+{
+  "id": "claude", "route": "cli", "status": "configured", "available": true,
+  "plan": {
+    "limits": [
+      { "name": "Session", "usedPercent": 24, "resetsAt": "2026-03-18T21:00:00.000Z", "stopsJobs": true },
+      { "name": "Week", "usedPercent": 82, "resetsAt": "2026-03-20T15:00:00.000Z", "stopsJobs": true }
+    ],
+    "paidBeyond": false,
+    "checkedAt": "2026-03-18T14:02:11.000Z"
+  }
+}
+```
+
+- **At 100% the route stops.** Its status becomes `plan_limit`, it is not `available`, and a job gets HTTP 429 with `error.type: "cli_plan_limit"`. It is back when the limit resets.
+- **A plan that goes on with paid usage stops at 95%** (`paidBeyond`: extra usage in Claude, credits in Codex). The numbers are rounded and a little old, so 100% could already cost money.
+- **A limit for one model only** is shown with `stopsJobs: false` and does not stop the route.
+- **How old the numbers are:** up to 10 minutes. The hub asks when somebody looks, after a job, and right before a job if a plan is at least half full and the last answer is older than 5 minutes, or 1 minute from 80%.
+- **`plan: null`** means that the CLI has not answered yet or cannot say. The route then works within its request budget. If the CLI itself refuses a job at its limit, the route stops for 15 minutes.
+
+Everything else that uses the same account counts too, so keep your request budgets. The CLIs also name the account and describe your sessions in their answers; the hub keeps only the numbers above.
+
 ## Configure a local llama.cpp model
 
 On the **worker machine** install an appropriate llama.cpp release (CPU, CUDA or Vulkan as applicable) from its [official releases](https://github.com/ggml-org/llama.cpp/releases), and obtain a compatible, licensed GGUF model. Run the server on loopback only. In Windows PowerShell, from the extracted llama.cpp directory:
