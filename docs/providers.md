@@ -17,7 +17,11 @@ CLI jobs are not exposed as chat-completion models. The two interfaces have diff
 
 Install and sign in using the commands in [Windows setup](windows.md). On Linux or macOS, use the official provider installers and `command -v codex` / `command -v claude` to discover their paths. Set absolute executable paths in `cli`, `enabled: true`, and the corresponding `budgetProvider`. Keep `authEnv: []` for subscription routes, even if an API key happens to be set in your shell. Set `models: []` to use the CLI default, or supply an explicit list of permitted model IDs (for example `models: ["your-valid-model-id"]`, replacing the placeholder). An optional `defaultModel` must appear in that list.
 
-Claude subscription jobs use `--safe-mode --restricted` with hooks disabled, strict empty MCP config, no session persistence, no built-in tools and one turn. Bare mode ignores the subscription login, so it is used only for the separate API-billed route. Current Claude-managed policy can still apply and must be trusted. Codex read-only is the default; explicit workspace-write is supported only with Codex and requires a stable idempotency key. Verify each supported flag on your installed official version, and run a real smoke test with the intended worker account before automating.
+Claude subscription jobs use `--safe-mode --restricted` with hooks disabled, strict empty MCP config, no session persistence, no built-in tools and one turn. Bare mode ignores the subscription login, so it is used only for the separate API-billed route. Current Claude-managed policy can still apply and must be trusted. Codex read-only is the default; explicit workspace-write is supported only with Codex and requires a stable idempotency key.
+
+**Answer-only Codex.** `"answerOnly": true` starts Codex without its file, command, web, app, image and sub-agent tools (Codex 0.180 or later). Use it whenever the worker runs under an account that can read private files: read-only mode limits writing, not reading. It cannot be combined with `allowWorkspaceWrite`. Codex refuses to start on a tool switch it does not know, so check the route after a Codex upgrade.
+
+**Turning a source on and off.** Pause or resume a provider in the dashboard; it applies at once and survives a restart. `GET /v1/providers` tells clients what is available now, including whether a subscription CLI is signed in. Verify each supported flag on your installed official version, and run a real smoke test with the intended worker account before automating.
 
 ## Configure a local llama.cpp model
 

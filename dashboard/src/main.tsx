@@ -14,8 +14,8 @@ const titleCase=(s:string)=>s.replace(/[-_]/g,' ').replace(/\b\w/g,c=>c.toUpperC
 const providerName=(id:string)=>({'codex':'Codex','claude':'Claude Code','local':'Local inference','openai-api':'OpenAI API','anthropic-api':'Anthropic API'} as Record<string,string>)[id]??titleCase(id);
 const COLORS=['#58cba7','#808cfb','#eebc78','#62adf7','#df92d7','#9ea9bf','#b8d869','#ec8b92'];
 const colorFor=(id:string,providers:Provider[])=>COLORS[Math.max(0,providers.findIndex(p=>p.id===id))%COLORS.length];
-const label=(s:string)=>({configured:'Configured',missing_configuration:'Setup needed',budget_exhausted:'Limit reached',ledger_unavailable:'Ledger unavailable',paused:'Paused'} as Record<string,string>)[s]??titleCase(s);
-const statusTone=(s:string)=>['configured','succeeded'].includes(s)?'good':['running'].includes(s)?'blue':['failed','interrupted','timed_out','ledger_unavailable','budget_exhausted'].includes(s)?'bad':['paused','queued','missing_configuration'].includes(s)?'warn':'muted';
+const label=(s:string)=>({configured:'Configured',missing_configuration:'Setup needed',budget_exhausted:'Limit reached',ledger_unavailable:'Ledger unavailable',paused:'Paused',signed_out:'Signed out',plan_limit:'Plan limit reached'} as Record<string,string>)[s]??titleCase(s);
+const statusTone=(s:string)=>['configured','succeeded'].includes(s)?'good':['running'].includes(s)?'blue':['failed','interrupted','timed_out','ledger_unavailable','budget_exhausted','signed_out','plan_limit'].includes(s)?'bad':['paused','queued','missing_configuration'].includes(s)?'warn':'muted';
 class ApiError extends Error{status:number;constructor(status:number,message:string){super(message);this.status=status;}}
 async function api<T>(path:string,init?:RequestInit):Promise<T>{
   const response=await fetch('/dashboard/api/'+path,{...init,signal:init?.signal??AbortSignal.timeout(15000),credentials:'same-origin',cache:'no-store',headers:{...(init?.body?{'content-type':'application/json'}:{}),...init?.headers}});

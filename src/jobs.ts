@@ -4,6 +4,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { relative, isAbsolute, sep } from 'node:path';
 import type { Config, JobRequest, Provider } from './config.ts';
 import { runCli, type Result, type Runner, CliFailure, CliTerminationUncertain } from './cli.ts';
+import { CliStatus } from './cli-status.ts';
 import { Usage } from './usage.ts';
 import { HttpError } from './errors.ts';
 
@@ -20,7 +21,8 @@ export class Jobs {
   private runner: Runner;
   private usage: Usage;
   private closing = false;
-  constructor(config:Config,usage:Usage,runner:Runner=runCli) {this.config=config;this.usage=usage;this.runner=runner;this.events.setMaxListeners(0);}
+  private status:CliStatus;
+  constructor(config:Config,usage:Usage,runner:Runner=runCli,status=new CliStatus(config)) {this.status=status;this.config=config;this.usage=usage;this.runner=runner;this.events.setMaxListeners(0);}
   private view(j:Job):JobView {
     return { id:j.id, provider:j.request.provider, project:j.request.project, mode:j.request.mode, model:j.request.model, status:j.status, createdAt:j.createdAt, startedAt:j.startedAt, finishedAt:j.finishedAt, result:j.result, error:j.error };
   }
@@ -36,6 +38,10 @@ export class Jobs {
     if(existing){if(existing.request_hash!==hash)throw new HttpError(409,'Idempotency-Key was already used for a different request');if(existing.view===null)throw new HttpError(409,'Previous job result expired; operation will not be executed again','job_result_expired');return {replayed:true,job:JSON.parse(existing.view) as JobView};}
     const provider=this.config.cli[request.provider];
     if(!provider?.enabled)throw new HttpError(503,'CLI provider is disabled');
+    // Refuse before anything is reserved: the job could only fail.
+    const state=this.status.state(request.provider);
+    if(state==='signed_out')throw new HttpError(503,'CLI provider is not signed in on this worker','cli_signed_out');
+    if(state==='plan_limit')throw new HttpError(429,'CLI provider has reached its plan limit; try again later','cli_plan_limit');
     if(request.model && !provider.models.includes(request.model))throw new HttpError(400,'Model is not allowlisted');
     if(request.mode==='workspace-write' && (request.provider!=='codex' || !provider.allowWorkspaceWrite))throw new HttpError(403,'Workspace writes are disabled');
     if(request.mode==='workspace-write'&&this.config.requireIdempotencyForWrites&&!key)throw new HttpError(400,'Workspace writes require Idempotency-Key');
@@ -129,6 +135,7 @@ export class Jobs {
         result=await this.runner(j.request,this.config.cli[j.request.provider]!,j.cwd,j.controller!.signal);
         if(Buffer.byteLength(result.text)>512*1024)throw new CliFailure('Final answer exceeds retained result limit',result.usage);
        }catch(error){
+        this.status.record(j.request.provider,error instanceof CliFailure?error.reason:undefined,false);
         if(error instanceof CliTerminationUncertain){
           this.closing=true;
           // An orphan could mutate an overlapping workspace after a restart.
@@ -143,6 +150,7 @@ export class Jobs {
         }
         this.finish(j,j.cancellation??'failed',undefined,j.cancellation?undefined:error instanceof CliFailure?error.message:'CLI execution failed',error instanceof CliFailure?error.usage:undefined);return;
       }
+      this.status.record(j.request.provider,undefined,true);
       if(j.cancellation)this.finish(j,j.cancellation,undefined,undefined,result.usage);else this.finish(j,'succeeded',result);
     }finally{clearTimeout(timeout);this.active.delete(j.request.provider);this.workspaces.delete(this.workspaceKey(j.cwd));this.pump();}
   }

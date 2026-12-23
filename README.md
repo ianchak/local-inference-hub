@@ -104,8 +104,8 @@ Endpoints require the worker or admin bearer token, except those explicitly mark
 | Method and path | Description |
 |---|---|
 | GET /health | Gateway liveness, ledger health and queue counts (503 if degraded or closing) |
-| GET /health/ready | At least one configured route with local budget remaining; no live auth probe |
-| GET /v1/providers | Configured route/budget status |
+| GET /health/ready | At least one available route: configured, local budget remaining and, for a subscription CLI, signed in |
+| GET /v1/providers | Each route's status: `configured` (available), `paused`, `budget_exhausted`, `signed_out`, `plan_limit`, `missing_configuration` or `ledger_unavailable` |
 | GET /v1/models | Enabled inference aliases (not CLI agents) |
 | POST /v1/chat/completions | Validated request to a configured upstream; reservation ID response header |
 | POST /v1/jobs | Submit job, HTTP 202; retained identical job returns 200; conflicting/expired result returns 409 |
@@ -151,7 +151,7 @@ Use a configured project alias rather than a path. Optional `model` must be expl
 
 Poll until `succeeded`, `failed`, `cancelled`, `timed_out` or `interrupted`. Success contains `result.text` and may include `result.usage`. Running cancellation is asynchronous. Status SSE is not a full transcript. Use an `Idempotency-Key` tied to the studio task; mandatory by default for write jobs. Identical requests with the same retained key return the previous job; conflicting inputs return 409. Never automatically replay interrupted jobs.
 
-Claude subscription jobs use safe/restricted mode with hooks and MCP disabled where permitted by managed policy, one turn and no built-in tools (answer generation only); bare mode and an estimated per-run spend cap are used for explicitly metered Claude. Codex defaults to read-only, with an opt-in workspace-write mode for trusted dedicated worktrees.
+Claude subscription jobs use safe/restricted mode with hooks and MCP disabled where permitted by managed policy, one turn and no built-in tools (answer generation only); bare mode and an estimated per-run spend cap are used for explicitly metered Claude. Codex defaults to read-only, with an opt-in workspace-write mode for trusted dedicated worktrees. Read-only Codex can still read any file the worker account can read; `answerOnly: true` switches its file, command, web and app tools off, and is the default of a new installation.
 
 ### Direct inference example (Ubuntu)
 

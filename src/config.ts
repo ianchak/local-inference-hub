@@ -42,6 +42,8 @@ const cli = z.object({
   models: z.array(modelId).default([]),
   defaultModel: modelId.optional(),
   allowWorkspaceWrite: z.boolean().default(false),
+  // Codex without its file, command, web and app tools (Claude jobs never have any).
+  answerOnly: z.boolean().default(false),
   dailyJobLimit: z.number().int().min(1).max(1000).default(20)
 }).strict();
 const model = z.object({
@@ -104,6 +106,7 @@ export const configSchema = z.object({
       if(b?.billing==='subscription'&&p.authEnv.length)issue('Subscription CLI uses its own official login, not credential environment overrides');
       if(b?.billing==='metered'&&p.authEnv.some(n=>n!=='ANTHROPIC_API_KEY'))issue('Metered Claude only accepts ANTHROPIC_API_KEY in authEnv');
     }
+    if (p?.answerOnly && p.allowWorkspaceWrite) ctx.addIssue({code:'custom', message: provider + ' cannot be answer-only and write to a workspace'});
     if (provider === 'claude' && p?.allowWorkspaceWrite) ctx.addIssue({code:'custom', message:'Claude workspace-write is not implemented'});
     if (p && /\.(cmd|bat|ps1)$/i.test(p.executable)) ctx.addIssue({code:'custom', message:'Use native executable or Node executable with a fixed JS entry; shell wrappers are not allowed'});
   }

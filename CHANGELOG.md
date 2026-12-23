@@ -9,6 +9,15 @@
 - The dashboard's corner says something only when updates are paused or the hub is degraded or stopping.
 - Show the dashboard with example data on the documentation site; `npm run docs:screenshot` makes the pictures.
 - Test the whole way against a real OpenSSH server in CI.
+## Compatibility with the installed CLIs (0.4.x)
+
+- Pass Codex's options after its `exec` subcommand. Codex rejects `--ignore-user-config` in front of it, so every Codex job failed.
+- Add `answerOnly` for Codex routes, on in the new-installation template: its file, command, web, app and image tools are switched off. Read-only mode alone still lets Codex read whatever the worker account can read.
+- Ask the CLIs whether they are signed in (`codex login status`, `claude auth status`; local, no plan usage). A signed-out CLI shows as `signed_out`, is not `available` and refuses jobs before anything is reserved. A job refused at the plan limit makes its CLI `plan_limit` for 15 minutes.
+- Say in a failed job whether the CLI was signed out or at its plan limit, still without passing its message on.
+- Accept a hub on the same machine over plain HTTP in the native dashboard, as the hub listens by default.
+- Do not quarantine the worker when a CLI ends by itself at the moment it is stopped.
+- Test stand-ins now reject arguments the official CLIs reject.
 
 ## Deployment and CLI compatibility follow-up (0.4.x)
 
