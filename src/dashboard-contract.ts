@@ -17,6 +17,8 @@ const provider=z.object({id,policy:budgetPolicy,daily:aggregate,monthly:aggregat
   remaining:amounts.extend({dailyRequests:count,monthlyRequests:count})});
 const route=z.object({id,route:z.enum(['cli','api']),budgetProvider:id,billing:z.enum(['local','metered','subscription']),
   status:z.string(),available:z.boolean(),routeDailyRequestsRemaining:count.optional(),
+  // The models a job may ask a CLI for; absent from an older worker.
+  models:z.array(z.string()).optional(),defaultModel:z.string().nullable().optional(),
   // How full the plan of a subscription CLI is; null while unknown, absent from an older worker.
   plan:planUsage.nullable().optional()});
 const job=z.object({id:z.string().min(1).max(128),provider:z.string(),project:z.string(),model:z.string().nullable(),mode:z.string(),

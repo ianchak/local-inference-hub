@@ -32,14 +32,14 @@ until curl -fsS "$hub/v1/jobs/$id" -H "$auth" | jq -e 'select(.status != "queued
 | `project` | A name from `workspaces` |
 | `task` | The text, at most 100,000 characters |
 | `mode` | `read-only` (default), or `workspace-write` where Codex is allowed to change files |
-| `model` | Only a name from the route's `models` |
+| `model` | Only a name from the route's `models`, which `GET /v1/providers` lists. Leave it out for the default |
 | `timeout` | Seconds, at most `maxJobSeconds` |
 
 A job ends as `succeeded` with `result.text`, or as `failed`, `cancelled`, `timed_out` or `interrupted` with `error`. `DELETE /v1/jobs/<id>` cancels it. `GET /v1/jobs/<id>/events` streams the changes of its status.
 
 ## What a good client does
 
-1. **Ask before every job.** `GET /v1/providers` lists each route with `available`, `status`, `routeDailyRequestsRemaining` and `plan`. Use one only while `available` is true. Keep no list of your own: the operator pauses and adds sources at any time.
+1. **Ask before every job.** `GET /v1/providers` lists each route with `available`, `status`, `routeDailyRequestsRemaining`, `plan` and `models`. Use one only while `available` is true. Keep no list of your own: the operator pauses and adds sources at any time.
 2. **Choose by the plan.** Take the source whose fullest limit has the lowest `usedPercent`, then the one with the most requests left. `plan` is `null` while it is unknown.
 3. **Send your own task ID as `Idempotency-Key`.** After a lost connection, the same request returns the same job instead of a second one.
 4. **Poll every second or two**, not faster: all clients together have `requestsPerMinute`.

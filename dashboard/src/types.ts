@@ -1,7 +1,7 @@
 export type Aggregate={requests:number;completed:number;failed:number;pending:number;inputTokens:number;outputTokens:number;cachedInputTokens:number;reportedCostUsd:number;chargedUsd:number;reservedUsd:number;unknown:number;rateLimited:number};
 export type Policy={billing:'subscription'|'metered'|'local';paused:boolean;dailyRequests:number;monthlyRequests:number;dailyUsd?:number;monthlyUsd?:number};
 export type Provider={id:string;policy:Policy;daily:Aggregate;monthly:Aggregate;overrun:{dailyUsd:number|null;monthlyUsd:number|null};remaining:{dailyRequests:number;monthlyRequests:number;dailyUsd:number|null;monthlyUsd:number|null}};
-export type Route={id:string;route:'cli'|'api';budgetProvider:string;billing:Policy['billing'];status:string;available:boolean;routeDailyRequestsRemaining?:number;plan?:Plan|null};
+export type Route={id:string;route:'cli'|'api';budgetProvider:string;billing:Policy['billing'];status:string;available:boolean;routeDailyRequestsRemaining?:number;models?:string[];defaultModel?:string|null;plan?:Plan|null};
 export type Plan={limits:{name:string;usedPercent:number;resetsAt:string|null;stopsJobs:boolean}[];stopsAt:number;paidBeyond:boolean;checkedAt:string};
 export type Job={id:string;provider:string;project:string;model:string|null;mode:string;status:string;createdAt:string;startedAt:string|null;finishedAt:string|null;updatedAt:string};
 export type HistoryRow={dayUtc:string;provider:string;requests:number;inputTokens:number;outputTokens:number;cachedInputTokens:number;chargedUsd:number;reportedCostUsd:number;reservedUsd:number;failed:number};

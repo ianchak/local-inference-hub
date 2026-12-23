@@ -101,7 +101,7 @@ test('plan usage: how full each subscription is, when a limit resets, and where 
   const at=(minutes:number)=>new Date(Date.now()+minutes*60_000).toISOString();
   try{
     routes={codex:{plan:{limits:[{name:'Week',usedPercent:39,resetsAt:at(3*24*60),stopsJobs:true}],stopsAt:100,paidBeyond:false,checkedAt:at(-2)}},
-      claude:{status:'plan_limit',available:false,plan:{limits:[{name:'Session',usedPercent:24,resetsAt:at(100),stopsJobs:true},{name:'Week',usedPercent:96,resetsAt:at(2*24*60),stopsJobs:true},{name:'Week (Large)',usedPercent:3,resetsAt:null,stopsJobs:false}],stopsAt:95,paidBeyond:true,checkedAt:at(-2)}}};
+      claude:{status:'plan_limit',available:false,models:['sonnet','opus'],plan:{limits:[{name:'Session',usedPercent:24,resetsAt:at(100),stopsJobs:true},{name:'Week',usedPercent:96,resetsAt:at(2*24*60),stopsJobs:true},{name:'Week (Large)',usedPercent:3,resetsAt:null,stopsJobs:false}],stopsAt:95,paidBeyond:true,checkedAt:at(-2)}}};
     await page.setViewportSize({width:1440,height:1000});
     await page.goto(origin+'/dashboard/');
     await page.getByLabel('Dashboard password').fill(password);
@@ -116,7 +116,7 @@ test('plan usage: how full each subscription is, when a limit resets, and where 
     await expect(claude.getByRole('progressbar',{name:'Plan used: Week'})).toHaveAttribute('aria-valuenow','96');
     await expect(claude).not.toContainText('Week (Large)');
     await claude.getByRole('button',{name:'details',exact:false}).click();
-    for(const text of ['Week (Large)3% used','for one model only',/as Claude Code reports it, 2m \d+s ago\. Jobs stop at 95%, before this plan goes on with paid usage\./])await expect(claude).toContainText(text);
+    for(const text of ['jobs may ask for sonnet, opus','Week (Large)3% used','for one model only',/as Claude Code reports it, 2m \d+s ago\. Jobs stop at 95%, before this plan goes on with paid usage\./])await expect(claude).toContainText(text);
     await page.locator('#providers').screenshot({path:info.outputPath('plan.png')});
     await page.setViewportSize({width:390,height:844});
     await expect(page.locator('.sidebar')).not.toBeInViewport();

@@ -21,6 +21,8 @@ Claude subscription jobs use `--safe-mode --restricted` with hooks disabled, str
 
 **Answer-only Codex.** `"answerOnly": true` starts Codex without its file, command, web, app, image and sub-agent tools (Codex 0.180 or later). Use it whenever the worker runs under an account that can read private files: read-only mode limits writing, not reading. It cannot be combined with `allowWorkspaceWrite`. Codex refuses to start on a tool switch it does not know, so check the route after a Codex upgrade.
 
+**Models.** A job runs with the program's own default model unless it asks for one that you allow: `"models": ["sonnet", "opus"]` for Claude Code, or the names that Codex shows in its model list. `GET /v1/providers` gives clients the list as `models`, and `defaultModel` if you set one. The program checks the name, so try one job per model.
+
 **Turning a source on and off.** Pause or resume a provider in the dashboard; it applies at once and survives a restart. `GET /v1/providers` tells clients what is available now, including whether a subscription CLI is signed in. Verify each supported flag on your installed official version, and run a real smoke test with the intended worker account before automating.
 
 ## Plan limits of Codex and Claude

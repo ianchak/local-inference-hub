@@ -38,7 +38,7 @@ export const mockSnapshot:Snapshot={
   history:{days:31,rows},
   providers:[{id:'codex',route:'cli',budgetProvider:'codex',billing:'subscription',status:'configured',available:true,routeDailyRequestsRemaining:26,
       plan:{limits:[{name:'5 hours',usedPercent:22,resetsAt:ago(-134),stopsJobs:true},{name:'Week',usedPercent:41,resetsAt:ago(-3*24*60),stopsJobs:true}],stopsAt:100,paidBeyond:false,checkedAt:ago(3)}},
-    {id:'claude',route:'cli',budgetProvider:'claude',billing:'subscription',status:'configured',available:true,routeDailyRequestsRemaining:21,
+    {id:'claude',route:'cli',budgetProvider:'claude',billing:'subscription',status:'configured',available:true,routeDailyRequestsRemaining:21,models:['sonnet','opus'],defaultModel:null,
       plan:{limits:[{name:'Session',usedPercent:36,resetsAt:ago(-100),stopsJobs:true},{name:'Week',usedPercent:83,resetsAt:ago(-2*24*60-400),stopsJobs:true}],stopsAt:100,paidBeyond:false,checkedAt:ago(1)}},
     {id:'local-llm',route:'api',budgetProvider:'local',billing:'local',status:'configured',available:true,routeDailyRequestsRemaining:788},
     {id:'openai-api',route:'api',budgetProvider:'openai-api',billing:'metered',status:'configured',available:true,routeDailyRequestsRemaining:73}],
