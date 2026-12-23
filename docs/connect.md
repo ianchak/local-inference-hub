@@ -1,5 +1,7 @@
 # Connect a server without an open port
 
+> **Your agent can do this.** Run `npx skills add ianchak/local-inference-hub`, then ask it: "Let my server use the hub, without opening a port." [More about the skill](skill.md).
+
 Let services on your server use the hub on your workstation, without opening a port there, reserving its address or managing certificates. The worker opens an SSH connection to the server. On the server the connection ends in one Unix socket, which leads back to the hub's loopback listener. This also works where only the worker can reach the server, for example across VLANs or behind NAT.
 
 The connection is built into the hub: `local-inference-hub connect` creates the key, confirms the server, and keeps the connection open. Clients that can only use a URL still need the [LAN listener with TLS](windows.md#4-reserve-a-lan-ip-and-create-tls-certificates).

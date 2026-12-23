@@ -1,7 +1,7 @@
 <% stati.layout("/base"); %>
 <%
 const nav = [
-  ['Get started', [['Installation','/docs/installation'],['Provider setup','/docs/providers'],['Gateway and API','/docs/gateway']]],
+  ['Get started', [['Let your agent do it','/docs/skill'],['Installation','/docs/installation'],['Provider setup','/docs/providers'],['Gateway and API','/docs/gateway']]],
   ['Deploy', [['Windows worker','/docs/windows'],['Connect a server','/docs/connect'],['Docker dashboard','/docs/dashboard'],['Hermes integration','/docs/hermes']]],
   ['Operate', [['Usage and budgets','/docs/budgets'],['Production readiness','/docs/production'],['Security policy','/docs/security']]],
   ['Community', [['Contributing','/docs/contributing'],['Roadmap','/docs/roadmap'],['Changelog','/docs/changelog'],['Code of conduct','/docs/code-of-conduct'],['MIT license','/docs/license']]]

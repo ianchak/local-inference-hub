@@ -1,5 +1,7 @@
 # Windows worker: step-by-step installation
 
+> **Your agent can do this.** Run `npx skills add ianchak/local-inference-hub`, then ask it: "Set up Local Inference Hub on this Windows PC, or guide me through it." [More about the skill](skill.md).
+
 This walkthrough installs the native worker (Node.js and official CLIs) on a Windows desktop. It is the recommended setup for a Windows worker and a Linux orchestration/dashboard host. Run the numbered sections in order. You do not need Docker on Windows; the isolated dashboard runs separately on Linux.
 
 ## 1. Prepare the worker account and software

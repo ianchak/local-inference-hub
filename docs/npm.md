@@ -1,5 +1,7 @@
 # npm distribution and releases
 
+> **Your agent can do this.** Run `npx skills add ianchak/local-inference-hub`, then ask it: "Set up Local Inference Hub on this machine." [More about the skill](skill.md).
+
 The MIT-licensed `local-inference-hub` npm package is a standalone CLI application, not a JavaScript SDK. Its HTTP API is unchanged. The package requires Node.js 24+ and ships compiled JavaScript, the built dashboard and configuration examples. Codex and Claude Code are separately installed official tools; they are not bundled, signed in automatically or shared with other users.
 
 ## Select your deployment

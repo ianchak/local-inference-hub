@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const output = fileURLToPath(new URL('../site/docs/', import.meta.url));
 const pages = [
+  ['docs/skill.md','skill','Let your agent set it up','A skill for Claude Code, Codex and other agents that sets up, configures and troubleshoots Local Inference Hub.'],
   ['docs/npm.md','installation','Installation','Install the npm CLI, run the gateway, use its dashboard and upgrade safely.'],
   ['README.md','gateway','Gateway and API','Architecture, configuration, OpenAI-compatible requests and CLI jobs.'],
   ['docs/providers.md','providers','Configure providers','Set up official CLI routes, local llama.cpp, metered API providers and workspaces.'],

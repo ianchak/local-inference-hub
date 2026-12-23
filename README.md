@@ -12,7 +12,25 @@ Run the worker natively on Windows (where your official CLIs are authenticated) 
 
 **Release series 0.4.x — npm distribution and community releases.** Automated coverage includes Windows, Ubuntu, Docker and browser workflows, using mocked providers and fixture subprocesses. Target-machine TLS, network configuration and official CLI compatibility still require local acceptance testing.
 
-[Full installation guide](docs/windows.md) · [Connect a server](docs/connect.md) · [Provider setup](docs/providers.md) · [Docker dashboard setup](docs/dashboard.md) · [Budget operations](docs/budgets.md) · [Hermes integration](docs/hermes.md)
+[Agent skill](docs/skill.md) · [Full installation guide](docs/windows.md) · [Connect a server](docs/connect.md) · [Provider setup](docs/providers.md) · [Docker dashboard setup](docs/dashboard.md) · [Budget operations](docs/budgets.md) · [Hermes integration](docs/hermes.md)
+
+## Let your agent set it up
+
+Install the skill, and Claude Code, Codex, Cursor or another agent knows everything about the hub. It sets it up and configures it, guides you while you type the commands yourself, or finds out why something does not work:
+
+```sh
+npx skills add ianchak/local-inference-hub
+```
+
+Then ask, for example:
+
+> Set up Local Inference Hub on this machine for Codex and Claude, with 10 jobs a day each and the dashboard.
+
+> Guide me through letting the service on my Linux server use the hub, without opening a port.
+
+> My agents get HTTP 429 from the hub. Find out why and fix it.
+
+You sign in to Codex and Claude yourself. [What the skill does and what stays with you](docs/skill.md).
 
 ## Architecture
 
@@ -187,7 +205,7 @@ Gateway dollar limits are strict **admission limits based on local estimated/res
 
 A crash may leave an external process or workspace effect. An unconfirmed process-tree cancellation quarantines the worker and persistently pauses all enabled CLI budgets until reviewed. Nested workspaces serialize and queued directory identity is rechecked before dispatch, but these checks are not OS-level filesystem/process containment. Interrupted running CLI providers are automatically paused on startup: verify no orphaned agent remains and inspect the worktree before unpausing. An interrupted or failed metered request retains its reservation unless a higher known estimate exists or an authorized operator reconciles verified cost.
 
-Job results are bounded by count/age. Idempotency tombstones survive result pruning for the ledger retention period (365 days by default); a replay with an expired result returns HTTP 409 with `error.type: "job_result_expired"`, rather than executing again. Keys already pruned before the schema v2 upgrade cannot be recovered. Back up the database before upgrading; schema v2 cannot be opened by the older worker. Ledger retention defaults to 365 days; time periods are UTC admission dates, not provider invoice cycles. No exactly-once execution, per-agent ACL, automatic vendor billing reconciliation, or subscription quota introspection.
+Job results are bounded by count/age. Idempotency tombstones survive result pruning for the ledger retention period (365 days by default); a replay with an expired result returns HTTP 409 with `error.type: "job_result_expired"`, rather than executing again. Keys already pruned before the schema v2 upgrade cannot be recovered. Back up the database before upgrading; schema v2 cannot be opened by the older worker. Ledger retention defaults to 365 days; time periods are UTC admission dates, not provider invoice cycles. No exactly-once execution, per-agent ACL or automatic vendor billing reconciliation.
 
 
 ## Join the project
