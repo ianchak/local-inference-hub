@@ -1,5 +1,10 @@
 # Changelog
 
+## Dashboard without a password (0.4.x)
+
+- Make the dashboard password optional on one machine. Without `DASHBOARD_PASSWORD`, or with an empty password file, a dashboard at `http://localhost` that listens on loopback only opens directly. A password that is set still applies.
+- Require a password for an HTTPS origin or any other listening address: the dashboard does not start without one.
+
 ## Models per program (0.4.x)
 
 - Say in `GET /v1/providers` which models a job may ask Codex and Claude Code for (`models`, `defaultModel`), so that clients can choose one. The dashboard shows them in a provider's details.

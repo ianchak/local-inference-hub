@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { configSchema } from '../src/config.ts';
 import { makeServer } from '../src/server.ts';
-import { makeDashboard } from '../src/dashboard-main.ts';
+import { makeDashboard, settingsFromEnv } from '../src/dashboard-main.ts';
 
 const token='worker-'.padEnd(64,'x'),adminToken='admin-'.padEnd(64,'y'),dashboardToken='dashboard-'.padEnd(64,'z'),password='password-'.padEnd(64,'p');
 const worker={authorization:'Bearer '+token},admin={authorization:'Bearer '+adminToken},monitor={authorization:'Bearer '+dashboardToken};
@@ -78,4 +78,54 @@ test('dashboard rejects insecure upstream and non-loopback HTTP; distinct hub cr
   assert.throws(()=>makeDashboard({...settings,origin:'http://dashboard.example.test'}),/HTTPS/);
   assert.throws(()=>makeDashboard({...settings,password:dashboardToken}),/differ/);
   await assert.rejects(makeServer(config(),{token,dashboardToken:token,databasePath:':memory:',logger:false}),/distinct/);
+});
+
+test('a local dashboard without a password opens directly and still refuses other sites',async()=>{
+  const assets=mkdtempSync(join(tmpdir(),'hub-web-'));mkdirSync(join(assets,'assets'));writeFileSync(join(assets,'index.html'),'<!doctype html><title>Hub</title>');
+  const app=await makeServer(config(),{token,adminToken,dashboardToken,databasePath:':memory:',logger:false});
+  const local='http://localhost:8788',h={host:'localhost:8788'};
+  const proxy=makeDashboard({...settings,origin:local,password:undefined,listen:['127.0.0.1']},{assets,logger:false,fetcher:async(input,init)=>{
+    const r=await app.inject({url:new URL(String(input)).pathname,method:init?.method==='PUT'?'PUT':'GET',headers:Object.fromEntries(new Headers(init?.headers)),...(init?.body?{payload:String(init.body)}:{})});
+    return new Response(r.body,{status:r.statusCode,headers:{'content-type':'application/json'}});
+  }});
+  try{
+    const session=await proxy.inject({url:'/dashboard/api/session',headers:h});assert.equal(session.statusCode,200);
+    assert.deepEqual(session.json(),{csrf:null,expiresAt:null});assert.equal(session.headers['set-cookie'],undefined);
+    const snap=await proxy.inject({url:'/dashboard/api/snapshot',headers:h});assert.equal(snap.statusCode,200);
+    const expected=snap.json().usage.providers.find((p:{id:string})=>p.id==='paid').policy;
+    const update={method:'PUT' as const,url:'/dashboard/api/budgets/paid',payload:{expected,limits:{dailyRequests:2,monthlyRequests:3,dailyUsd:0.1,monthlyUsd:0.2,paused:false}}};
+    assert.equal((await proxy.inject({url:'/dashboard/api/snapshot',headers:{host:'evil.test:8788'}})).statusCode,403);
+    assert.equal((await proxy.inject({url:'/dashboard/api/snapshot',headers:{...h,'sec-fetch-site':'cross-site'}})).statusCode,403);
+    assert.equal((await proxy.inject({...update,headers:h})).statusCode,403);
+    for(const other of ['https://evil.test','http://localhost:3000','null'])assert.equal((await proxy.inject({...update,headers:{...h,origin:other}})).statusCode,403,other);
+    assert.equal((await proxy.inject({...update,headers:{...h,origin:local}})).statusCode,200);
+    assert.equal((await proxy.inject({method:'POST',url:'/dashboard/api/login',headers:{...h,origin:local},payload:{password}})).statusCode,404);
+  }finally{await proxy.close();await app.close();rmSync(assets,{recursive:true,force:true});}
+});
+
+test('only a dashboard that this machine alone can reach may go without a password',()=>{
+  const assets=mkdtempSync(join(tmpdir(),'hub-web-'));writeFileSync(join(assets,'index.html'),'<!doctype html>');
+  const make=(changes:object)=>makeDashboard({...settings,password:undefined,origin:'http://localhost:8788',listen:['127.0.0.1'],...changes},{assets,logger:false});
+  try{
+    for(const address of ['127.0.0.1','localhost','::1','[::1]'])make({listen:[address]});
+    for(const changes of [{origin},{origin:'https://localhost:8788'},{listen:['0.0.0.0']},{listen:['127.0.0.1','192.168.1.5']},{listen:[]},{listen:undefined}])assert.throws(()=>make(changes),/DASHBOARD_PASSWORD/,JSON.stringify(changes));
+    make({password,origin,listen:['0.0.0.0']});
+    assert.throws(()=>make({password:'short'}));
+  }finally{rmSync(assets,{recursive:true,force:true});}
+});
+
+test('the environment: an empty password is none, a set one applies, and a missing file is an error',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'hub-env-')),file=join(dir,'password');
+  try{
+    const env={HUB_URL:'http://127.0.0.1:8787',DASHBOARD_HUB_TOKEN:dashboardToken};
+    assert.equal(settingsFromEnv(env).password,undefined);assert.deepEqual(settingsFromEnv(env).listen,['127.0.0.1']);
+    assert.equal(settingsFromEnv({...env,DASHBOARD_PASSWORD:''}).password,undefined);
+    assert.equal(settingsFromEnv({...env,DASHBOARD_PASSWORD:password}).password,password);
+    assert.throws(()=>settingsFromEnv({...env,DASHBOARD_PASSWORD_FILE:file}),/ENOENT/);
+    writeFileSync(file,'\n');assert.equal(settingsFromEnv({...env,DASHBOARD_PASSWORD_FILE:file}).password,undefined);
+    writeFileSync(file,password+'\n');assert.equal(settingsFromEnv({...env,DASHBOARD_PASSWORD_FILE:file}).password,password);
+    // In a container the program listens everywhere; Compose says where the port is published.
+    assert.deepEqual(settingsFromEnv({...env,DASHBOARD_HOST:'0.0.0.0'}).listen,['0.0.0.0']);
+    assert.deepEqual(settingsFromEnv({...env,DASHBOARD_HOST:'0.0.0.0',DASHBOARD_PUBLISHED_IP:'127.0.0.1'}).listen,['127.0.0.1']);
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });

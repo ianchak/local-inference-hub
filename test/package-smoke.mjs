@@ -100,7 +100,6 @@ try {
     'HUB_URL=https://example.invalid:8787',
     'DASHBOARD_ORIGIN=http://127.0.0.1:' + dashboardPort,
     'DASHBOARD_PORT=' + dashboardPort,
-    'DASHBOARD_PASSWORD=fixture-dashboard-password-000000000001',
     'DASHBOARD_HUB_TOKEN=' + tokens[2]
   ].join('\n'));
   const dash = run(cli, ['dashboard'], dashboard);
@@ -111,6 +110,8 @@ try {
   const asset = (await html.text()).match(/src="(\/dashboard\/assets\/[^"]+\.js)"/)?.[1];
   assert.ok(asset, 'Built dashboard JS asset missing');
   assert.equal((await fetch(base + asset)).status, 200);
+  // No password is set, so there is no sign-in.
+  assert.deepEqual(await (await fetch(base + '/dashboard/api/session')).json(), { csrf: null, expiresAt: null });
   // Only release the exact tarball that passed the installed-package smoke test.
   if (process.argv[2]) copyFileSync(tarball, resolve(process.argv[2]));
   console.log('Package smoke test passed:', pack.filename, '(' + pack.size + ' bytes, ' + files.length + ' files)');

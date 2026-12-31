@@ -7,5 +7,6 @@ export type Job={id:string;provider:string;project:string;model:string|null;mode
 export type HistoryRow={dayUtc:string;provider:string;requests:number;inputTokens:number;outputTokens:number;cachedInputTokens:number;chargedUsd:number;reportedCostUsd:number;reservedUsd:number;failed:number};
 export type Connection={server:string;port:number;account:string;socket:string;state:'connecting'|'connected'|'disconnected'|'stopped';since:string|null;startedAt:string|null;reconnects:number;lastProblem:{reason:string;at:string}|null;updatedAt:string|null};
 export type Snapshot={generatedAt:string;connection?:Connection|null;usage:{dayUtc:string;monthUtc:string;providers:Provider[];routes:{route:string;provider:string;daily:Aggregate;monthly:Aggregate}[];note:string};history:{days:number;rows:HistoryRow[]};providers:Route[];jobs:Job[];activeJobs:Job[];stats:{queued:number;running:number;inferenceRunning:number};healthy:boolean;closing:boolean};
-export type Session={csrf:string;expiresAt:string};
+// Both are null when the dashboard has no password: there is no sign-in then.
+export type Session={csrf:string|null;expiresAt:string|null};
 export type Period='daily'|'monthly';

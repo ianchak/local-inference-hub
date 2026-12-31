@@ -72,4 +72,4 @@ The installed package brings the full guides in its own version, in `$(npm root 
 
 ## Finish
 
-The work is done when the diagnosis reports no problem that you can solve, and each enabled source has answered one job. Then tell the user which sources are ready with how many jobs a day, how to open the dashboard and where its password is, whether everything comes back after a restart of the machine, and what is left for them.
+The work is done when the diagnosis reports no problem that you can solve, and each enabled source has answered one job. Then tell the user which sources are ready with how many jobs a day, how to open the dashboard (and where its password is, if it has one), whether everything comes back after a restart of the machine, and what is left for them.

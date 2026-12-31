@@ -247,7 +247,11 @@ else {
   const dashboard = variables(dashboardPath), url = URL.canParse(dashboard.HUB_URL ?? '') ? new URL(dashboard.HUB_URL) : undefined;
   if (!url || Number(url.port || (url.protocol === 'https:' ? 443 : 80)) !== port) problem('HUB_URL is ' + (dashboard.HUB_URL ?? 'missing') + ', but the hub listens at ' + (config.tls ? 'https://' : 'http://') + address);
   if (!dashboard.DASHBOARD_HUB_TOKEN_FILE && (!env[names.dashboard] || dashboard.DASHBOARD_HUB_TOKEN !== env[names.dashboard])) problem('DASHBOARD_HUB_TOKEN is not the hub\'s ' + names.dashboard, 'copy that value from .env');
-  if (!dashboard.DASHBOARD_PASSWORD_FILE && (dashboard.DASHBOARD_PASSWORD ?? '').length < 32) problem('DASHBOARD_PASSWORD is shorter than 32 characters', 'make a random one');
+  if (!dashboard.DASHBOARD_PASSWORD_FILE) {
+    const loopback = ['127.0.0.1', 'localhost', '::1', '[::1]'], origin = dashboard.DASHBOARD_ORIGIN ?? 'http://localhost:8788';
+    const local = URL.canParse(origin) && new URL(origin).protocol === 'http:' && loopback.includes(new URL(origin).hostname) && loopback.includes(dashboard.DASHBOARD_HOST ?? '127.0.0.1');
+    if (dashboard.DASHBOARD_PASSWORD ? dashboard.DASHBOARD_PASSWORD.length < 32 : !local) problem(dashboard.DASHBOARD_PASSWORD ? 'DASHBOARD_PASSWORD is shorter than 32 characters' : 'DASHBOARD_PASSWORD is missing, and others can reach this dashboard', 'make a random one');
+  }
   const at = (dashboard.DASHBOARD_HOST ?? '127.0.0.1') + ':' + (dashboard.DASHBOARD_PORT ?? 8788);
   const answers = await fetch('http://' + at + '/healthz', { signal: AbortSignal.timeout(5000) }).then(response => response.ok, () => false);
   if (answers) ok('it answers. Open exactly ' + (dashboard.DASHBOARD_ORIGIN ?? 'http://localhost:8788') + '/dashboard/');

@@ -36,13 +36,16 @@ services:
 YAML
 node test/docker-tls-fixture.mjs &
 fixture_pid=$!
-start() {
+start_only() {
   compose up -d --no-build --force-recreate
   for i in {1..30}; do
     if curl -fsS http://localhost:8788/healthz >/dev/null; then break; fi
     sleep 1
   done
   curl -fsS http://localhost:8788/healthz >/dev/null
+}
+start() {
+  start_only
   rm -f "$tmp/cookies"
   curl -fsS -c "$tmp/cookies" -H 'Origin: http://localhost:8788' -H 'Content-Type: application/json' \
     --data '{"password":"ci-dashboard-password-for-test-only-00000"}' http://localhost:8788/dashboard/api/login >/dev/null
@@ -81,3 +84,12 @@ for i in {1..15}; do
   sleep 1
 done
 jq -e '.healthy == true and .usage.note == "TLS fixture"' "$tmp/recovered.json"
+
+# An empty password file: no sign-in on loopback, and no start on any other address.
+sudo sh -c ': > "$1"' _ "$DASHBOARD_PASSWORD_FILE"
+start_only
+curl -fsS http://localhost:8788/dashboard/api/snapshot | jq -e '.healthy == true'
+status="$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'Origin: https://evil.test' -H 'Content-Type: application/json' --data '{}' http://localhost:8788/dashboard/api/budgets/codex)"
+test "$status" = 403
+refused="$(compose run --rm --no-deps -T -e DASHBOARD_PUBLISHED_IP=0.0.0.0 dashboard 2>&1)" && exit 1
+grep -q 'Set DASHBOARD_PASSWORD' <<<"$refused"

@@ -5,9 +5,9 @@ import { makeServer } from '../src/server.ts';
 import type { ConnectionStatus } from '../src/connection-status.ts';
 import { makeDashboard } from '../src/dashboard-main.ts';
 
-const origin='http://127.0.0.1:8789';
+const origin='http://127.0.0.1:8789',openOrigin='http://127.0.0.1:8790';
 const token='worker-'.padEnd(64,'x'),dashboardToken='dashboard-'.padEnd(64,'z'),password='password-'.padEnd(64,'p');
-let hub:FastifyInstance,dashboard:FastifyInstance;
+let hub:FastifyInstance,dashboard:FastifyInstance,open:FastifyInstance;
 let finishJob!:()=>void;
 let upstreamMode:'healthy'|'offline'|'incompatible'='healthy';
 let connection:ConnectionStatus|null=null;
@@ -24,16 +24,20 @@ test.beforeAll(async()=>{
   },cli:{codex:{enabled:true,executable:process.execPath},claude:{enabled:true,executable:process.execPath}},workspaces:{studio:process.cwd()}}),
   {token,dashboardToken,databasePath:':memory:',logger:false,connection:()=>connection,runner:async()=>{await wait;return {text:'test answer',usage:{inputTokens:14400,outputTokens:3200}};}});
   for(const provider of ['codex','claude'])await hub.inject({method:'POST',url:'/v1/jobs',headers:{authorization:'Bearer '+token},payload:{provider,project:'studio',task:'test fixture'}});
-  dashboard=makeDashboard({hubUrl:'https://worker.example.test:8787',origin,password,token:dashboardToken,sessionMinutes:480},{logger:false,fetcher:async(input,init)=>{
+  const fetcher:typeof fetch=async(input,init)=>{
     if(upstreamMode==='offline')throw new Error('test network disconnect');
     if(upstreamMode==='incompatible')return Response.json({status:'ok'});
     const url=new URL(String(input)),r=await hub.inject({url:url.pathname,method:init?.method==='PUT'?'PUT':'GET',headers:Object.fromEntries(new Headers(init?.headers)),...(init?.body?{payload:String(init.body)}:{})});
     const body=url.pathname==='/v1/dashboard/snapshot'?JSON.stringify({...r.json(),providers:r.json().providers.map((p:{id:string})=>({...p,...routes[p.id]}))}):r.body;
     return new Response(body,{status:r.statusCode,headers:{'content-type':'application/json'}});
-  }});
+  };
+  const settings={hubUrl:'https://worker.example.test:8787',token:dashboardToken,sessionMinutes:480};
+  dashboard=makeDashboard({...settings,origin,password},{logger:false,fetcher});
+  open=makeDashboard({...settings,origin:openOrigin,listen:['127.0.0.1']},{logger:false,fetcher});
   await dashboard.listen({host:'127.0.0.1',port:8789});
+  await open.listen({host:'127.0.0.1',port:8790});
 });
-test.afterAll(async()=>{finishJob?.();await dashboard?.close();await hub?.close();});
+test.afterAll(async()=>{finishJob?.();await dashboard?.close();await open?.close();await hub?.close();});
 
 test('operator can sign in, see active jobs, change budget, use mobile layout and sign out',async({page},info)=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
@@ -155,4 +159,17 @@ test('stale or incompatible upstream data preserves previous snapshot and disabl
     await expect(page.getByText('Updates paused',{exact:true})).toHaveCount(0);
     expect(errors).toEqual([]);
   }finally{upstreamMode='healthy';}
+});
+
+test('without a password the dashboard opens directly, changes a budget and offers no sign-out',async({page},info)=>{
+  await page.setViewportSize({width:1440,height:1000});
+  await page.goto(openOrigin+'/dashboard/');
+  await expect(page.getByRole('heading',{name:'Providers & budgets'})).toBeVisible();
+  await expect(page.getByLabel('Dashboard password')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Sign out'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Edit Anthropic API budget'}).click();
+  await page.getByLabel('Monthly USD limit').fill('15');
+  await page.getByRole('button',{name:'Save limits'}).click();
+  await expect(page.getByText('Anthropic API budget updated')).toBeVisible();
+  await page.screenshot({path:info.outputPath('no-password.png')});
 });

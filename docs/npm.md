@@ -52,10 +52,12 @@ DASHBOARD_ORIGIN=http://localhost:8788
 DASHBOARD_HOST=127.0.0.1
 DASHBOARD_PORT=8788
 DASHBOARD_HUB_TOKEN=replace-with-scoped-worker-dashboard-token
-DASHBOARD_PASSWORD=replace-with-a-different-random-32-character-secret
+# Optional on this machine: DASHBOARD_PASSWORD=replace-with-a-different-random-32-character-secret
 ```
 
-For a hub on the same machine with its default loopback listener, use `HUB_URL=http://127.0.0.1:8787`; plain HTTP is accepted only there. Otherwise set `NODE_EXTRA_CA_CERTS` to the trusted gateway CA PEM in the environment **before** starting Node if it is not publicly trusted. Do not disable TLS verification. From the dashboard directory run `local-inference-hub dashboard`. Open http://localhost:8788/dashboard/ using a local browser or SSH tunnel. For remote browser access, configure the HTTPS reverse proxy and exact origin as described in the dashboard deployment guide.
+Without `DASHBOARD_PASSWORD` the dashboard opens directly, for everyone who uses this machine. Set one of at least 32 characters if others use it too. It is required when `DASHBOARD_ORIGIN` is HTTPS or `DASHBOARD_HOST` is not loopback: the dashboard does not start without it.
+
+For a hub on the same machine with its default loopback listener, use `HUB_URL=http://127.0.0.1:8787`; plain HTTP is accepted only there. Otherwise set `NODE_EXTRA_CA_CERTS` to the trusted gateway CA PEM in the environment **before** starting Node if it is not publicly trusted. Do not disable TLS verification. From the dashboard directory run `local-inference-hub dashboard`. Open http://localhost:8788/dashboard/ using a local browser or SSH tunnel. For remote browser access, set a password and configure the HTTPS reverse proxy and exact origin as described in the dashboard deployment guide.
 
 ## Upgrades and backups
 

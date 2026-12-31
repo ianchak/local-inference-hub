@@ -64,14 +64,18 @@ DASHBOARD_TOKEN_FILE=./secrets/dashboard-token
 DASHBOARD_PASSWORD_FILE=./secrets/dashboard-password
 ```
 
-Keep the default loopback binding. Transfer the worker's **public CA certificate** using the trusted channel and fingerprint check in the Windows guide. Place it at `certs/hub-ca.pem`. Enter the scoped worker dashboard token under a hidden prompt (Bash); the password below authorizes the browser, not the gateway. Store the generated password in a private password manager before setting root ownership.
+Keep the default loopback binding. Transfer the worker's **public CA certificate** using the trusted channel and fingerprint check in the Windows guide. Place it at `certs/hub-ca.pem`. Enter the scoped worker dashboard token under a hidden prompt (Bash).
+
+A password for the browser is optional as long as only this host can reach the dashboard, which is the default. Without one the dashboard opens directly, and everyone with an account on this host, or an SSH tunnel to it, can see it and change budgets. The commands below create an empty password file, which means no password; an existing one keeps its password. To set one, run the `openssl` line as well and store the password in a private password manager.
 
 ```bash
 umask 077
 read -rsp 'Paste the Windows GATEWAY_DASHBOARD_TOKEN: ' token; echo
 printf '%s' "$token" > secrets/dashboard-token
 unset token
-openssl rand -hex 32 > secrets/dashboard-password
+touch secrets/dashboard-password
+# Optional, but required for access through a reverse proxy:
+# openssl rand -hex 32 > secrets/dashboard-password
 chmod 644 certs/hub-ca.pem
 # The image runs as uid 1000. Use the actual mapped uid for rootless/userns Docker.
 sudo chown 1000:1000 secrets/dashboard-password secrets/dashboard-token
@@ -82,7 +86,7 @@ sudo docker compose --env-file .env.dashboard -f compose.dashboard.yaml ps
 curl -fsS http://127.0.0.1:8788/healthz
 ```
 
-Use `sudo docker compose --env-file .env.dashboard -f compose.dashboard.yaml logs --tail=100 dashboard` to inspect startup problems. `healthz` reports only dashboard process health, not gateway connectivity; verify the UI after login. Do not copy the worker's TLS private key, CLI login files, or general admin token. For rootless Docker/user namespace remapping, adjust the file ownership to the container's mapped uid; keep them inaccessible to unrelated host users. On Windows Docker Desktop the secret file access is controlled by Windows ACLs and the file-sharing backend.
+Use `sudo docker compose --env-file .env.dashboard -f compose.dashboard.yaml logs --tail=100 dashboard` to inspect startup problems. `healthz` reports only dashboard process health, not gateway connectivity; verify the UI in the browser. Do not copy the worker's TLS private key, CLI login files, or general admin token. For rootless Docker/user namespace remapping, adjust the file ownership to the container's mapped uid; keep them inaccessible to unrelated host users. On Windows Docker Desktop the secret file access is controlled by Windows ACLs and the file-sharing backend.
 
 ### Browser access
 
@@ -92,9 +96,9 @@ Default binding is loopback-only on the Docker host. For remote administration o
 ssh -N -L 8788:127.0.0.1:8788 your-user@your-studio-server
 ```
 
-Open `http://localhost:8788/dashboard/`. Use the password generated in `secrets/dashboard-password`, not a hub token. Keep the browser hostname exactly `localhost` to match `DASHBOARD_ORIGIN`. No direct LAN HTTP access is supported.
+Open `http://localhost:8788/dashboard/`. If you set a password, sign in with the one in `secrets/dashboard-password`, not a hub token. Keep the browser hostname exactly `localhost` to match `DASHBOARD_ORIGIN`. No direct LAN HTTP access is supported.
 
-For always-on LAN access, use a TLS reverse proxy such as the studio's Nginx Proxy Manager. Set `DASHBOARD_ORIGIN=https://hub-dashboard.your-private-domain` (exact origin, including nonstandard port if used). Preserve the public Host header. Proxy upstream HTTP only via loopback or a private Docker network; if the proxy is on a different host, use a protected tunnel/private network and restrict the published port to that proxy at the host and router firewalls. The browser connection must be HTTPS, with secure cookies. Prefer a shared private Docker network if the reverse proxy is itself a container; avoid publishing the backend port on the LAN. If binding the published port to a host interface, audit Docker's own firewall forwarding rules (published ports can bypass ordinary UFW rules) and use Docker-aware restrictions. Do not expose this service to the internet.
+For always-on LAN access, use a TLS reverse proxy such as the studio's Nginx Proxy Manager. This needs a password: with an HTTPS origin or a `DASHBOARD_BIND_IP` other than loopback, the dashboard does not start without one. Set `DASHBOARD_ORIGIN=https://hub-dashboard.your-private-domain` (exact origin, including nonstandard port if used). Preserve the public Host header. Proxy upstream HTTP only via loopback or a private Docker network; if the proxy is on a different host, use a protected tunnel/private network and restrict the published port to that proxy at the host and router firewalls. The browser connection must be HTTPS, with secure cookies. Prefer a shared private Docker network if the reverse proxy is itself a container; avoid publishing the backend port on the LAN. If binding the published port to a host interface, audit Docker's own firewall forwarding rules (published ports can bypass ordinary UFW rules) and use Docker-aware restrictions. Do not expose this service to the internet.
 
 Docker Desktop on Windows is also possible: use an HTTPS hub hostname resolving to the Windows worker IP (or host.docker.internal with a matching TLS certificate), confirm the worker-observed source IP and allow only that source. This does not move the logged-in CLI into Docker. For the studio, deploying the dashboard on the Ubuntu server remains recommended.
 
@@ -106,14 +110,14 @@ Docker Desktop on Windows is also possible: use an HTTPS hub hostname resolving 
 - Recent metadata-only CLI jobs (search and status filter); no prompt or result content. API inference is represented by in-flight counts, not individual job records.
 - The [server connection](connect.md), once one is set up: its state and duration, the server, account and socket, reconnects and the last problem.
 - Edit existing provider limits independently of other providers, pause/resume new admissions, and reject concurrent stale edits. All changes are persisted and audited by the Windows ledger. Lowering a limit does not cancel already admitted work. Pausing immediately cancels queued CLI jobs using that budget provider and blocks new admissions; running work may finish.
-- Explicit offline/stale-data warning. On upstream failure the dashboard cannot change budgets; the native worker continues enforcing its last persisted settings. Sessions expire and are cleared on restart.
+- Explicit offline/stale-data warning. On upstream failure the dashboard cannot change budgets; the native worker continues enforcing its last persisted settings. With a password, sessions expire and are cleared on restart.
 - Request allowances are **the hub's own limits**, not the plan's. Plan usage is what the CLI said last, up to 10 minutes ago. Metered USD is a conservative gateway estimate or reconciled amount; other clients and provider fees may not be reflected.
 
 ## 4. Acceptance and maintenance
 
 - Confirm the dashboard works from the intended LAN client or SSH tunnel, but its HTTP port is not reachable by unauthorized clients.
 - Confirm TLS verification succeeds without bypass flags; a wrong CA or host name fails closed.
-- Test login, provider status, start a read-only test job, observe it running and completed, adjust a harmless budget, check audit and restart persistence, then restore the intended limit.
+- Test login if you set a password, provider status, start a read-only test job, observe it running and completed, adjust a harmless budget, check audit and restart persistence, then restore the intended limit.
 - Test disconnecting the dashboard from the worker. Verify the stale-state indication, that edits fail, and that Hermes retains independent access and budget enforcement.
 - Rotate dashboard token/password by replacing the private files and restarting the respective services. Restart the worker for token rotation; recreate the dashboard container for updated file-backed credentials. Docker healthcheck only measures the dashboard process; upstream reachability is displayed separately.
 - Update a main-branch checkout with `git pull --ff-only`, then repeat `sudo docker compose --env-file .env.dashboard -f compose.dashboard.yaml up -d --build`. If you deploy pinned tags, fetch tags and check out the matching new release tag instead. To stop the dashboard only: `sudo docker compose --env-file .env.dashboard -f compose.dashboard.yaml down`. Dashboard has no database to back up; maintain the Windows ledger backups as before.

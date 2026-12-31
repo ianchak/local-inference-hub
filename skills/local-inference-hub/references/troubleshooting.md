@@ -139,7 +139,7 @@ Read the last lines of its output, remove the cause, restart it, and [resume the
 | `Incorrect dashboard password` | It is `DASHBOARD_PASSWORD` from `.env.dashboard`, not a token |
 | `Too many sign-in attempts` | Wait five minutes |
 
-It does not start when `DASHBOARD_PASSWORD` or `DASHBOARD_HUB_TOKEN` is missing or shorter than 32 characters.
+It does not start when `DASHBOARD_HUB_TOKEN` is missing or shorter than 32 characters, or when `DASHBOARD_PASSWORD` is set and shorter. `Set DASHBOARD_PASSWORD` means that others could reach it: a password is optional only with a `localhost` origin over HTTP and a loopback `DASHBOARD_HOST`.
 
 ## The server connection
 

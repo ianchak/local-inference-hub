@@ -109,6 +109,10 @@ test('diagnosis: sign-ins, tools that can read files, the server connection and 
     has(out,/claude: signed out/,/claude auth login/,/answerOnly/,/server\.example\.test: disconnected/,'the server refused the key',/HUB_URL/,/DASHBOARD_HUB_TOKEN is not the hub's GATEWAY_DASHBOARD_TOKEN/,/dashboard does not answer/i);
     // One cause is one problem.
     has(out,/note +claude \(cli\): signed_out, see above/);
+    // A password is optional, unless others can reach the dashboard.
+    const lines='HUB_URL=http://127.0.0.1:1\nDASHBOARD_PORT=2\nDASHBOARD_HUB_TOKEN='+secrets.GATEWAY_DASHBOARD_TOKEN+'\n',says=async(extra:string)=>{writeFileSync(join(m.directory,'.env.dashboard'),lines+extra);return (await m.diagnose()).out;};
+    const [none,short,open]=[await says(''),await says('DASHBOARD_PASSWORD=short\n'),await says('DASHBOARD_HOST=0.0.0.0\n')];
+    assert(!none.includes('DASHBOARD_PASSWORD'));has(short,/DASHBOARD_PASSWORD is shorter/);has(open,/DASHBOARD_PASSWORD is missing/);
   }finally{await m.stop();}
 });
 test('diagnosis: credentials that other accounts can read, unless they cannot enter the directory',{skip:process.platform==='win32'},async()=>{

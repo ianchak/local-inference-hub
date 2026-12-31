@@ -101,4 +101,4 @@ Clients then name the CA: `curl --cacert hub-ca.pem`, `NODE_EXTRA_CA_CERTS=hub-c
 The dashboard listens on the worker only, and its page works under exactly the address in `DASHBOARD_ORIGIN`.
 
 - **With SSH access to the worker:** `ssh -N -L 8788:127.0.0.1:8788 user@worker`, then open `http://localhost:8788/dashboard/`.
-- **Always on, on a Linux server:** the Docker dashboard. It needs the LAN listener with TLS, the token `GATEWAY_DASHBOARD_TOKEN`, and for other browsers an HTTPS proxy in front. The steps are in `docs/dashboard.md`, or [online](https://local-inference-hub.imrecsige.dev/docs/dashboard).
+- **Always on, on a Linux server:** the Docker dashboard. It needs the LAN listener with TLS, the token `GATEWAY_DASHBOARD_TOKEN`, and for other browsers an HTTPS proxy in front and a dashboard password. The steps are in `docs/dashboard.md`, or [online](https://local-inference-hub.imrecsige.dev/docs/dashboard).

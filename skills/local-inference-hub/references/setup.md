@@ -86,24 +86,22 @@ Enable a program that is not signed in yet as well: it takes no jobs until the u
 
 ## 4. Add the dashboard
 
-It needs a file `.env.dashboard` in the state directory, with the hub's dashboard token and a new password for the browser. Linux and macOS:
+It needs a file `.env.dashboard` in the state directory, with the hub's dashboard token. Linux and macOS:
 
 ```sh
 umask 077
 ( . ./.env; printf '%s\n' HUB_URL=http://127.0.0.1:8787 DASHBOARD_ORIGIN=http://localhost:8788 \
-  "DASHBOARD_HUB_TOKEN=$GATEWAY_DASHBOARD_TOKEN" \
-  "DASHBOARD_PASSWORD=$(node -p 'require("node:crypto").randomBytes(32).toString("hex")')" > .env.dashboard )
+  "DASHBOARD_HUB_TOKEN=$GATEWAY_DASHBOARD_TOKEN" > .env.dashboard )
 ```
 
 PowerShell:
 
 ```powershell
 $token = ((Get-Content .env | Where-Object { $_ -match '^GATEWAY_DASHBOARD_TOKEN=' }) -split '=', 2)[1]
-$password = node -p "require('node:crypto').randomBytes(32).toString('hex')"
-[IO.File]::WriteAllLines("$PWD\.env.dashboard", @('HUB_URL=http://127.0.0.1:8787', 'DASHBOARD_ORIGIN=http://localhost:8788', "DASHBOARD_HUB_TOKEN=$token", "DASHBOARD_PASSWORD=$password"))
+[IO.File]::WriteAllLines("$PWD\.env.dashboard", @('HUB_URL=http://127.0.0.1:8787', 'DASHBOARD_ORIGIN=http://localhost:8788', "DASHBOARD_HUB_TOKEN=$token"))
 ```
 
-The user opens `http://localhost:8788/dashboard/`, with `localhost` and not `127.0.0.1`, and signs in with `DASHBOARD_PASSWORD` from that file.
+The user opens `http://localhost:8788/dashboard/`, with `localhost` and not `127.0.0.1`. There is no sign-in: everyone who uses this machine can open it and change budgets. If others use it too, add `DASHBOARD_PASSWORD=` with a random value of at least 32 characters to that file. An HTTPS origin or a `DASHBOARD_HOST` other than loopback requires one.
 
 ## 5. Start it and check it
 

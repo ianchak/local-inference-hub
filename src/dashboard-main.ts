@@ -7,18 +7,23 @@ import { dashboardSnapshot } from './dashboard-contract.ts';
 import { budgetPolicy } from './config.ts';
 import { registerDashboard, type DashboardClient } from './dashboard.ts';
 
+const loopback=new Set(['127.0.0.1','localhost','::1','[::1]']);
 const settings=z.object({
   hubUrl:z.url(),
   origin:z.url(),
-  password:z.string().min(32).max(1024),
+  password:z.string().min(32).max(1024).optional(),
+  // The addresses at which the dashboard can be reached. They matter only without a password.
+  listen:z.array(z.string()).optional(),
   token:z.string().min(32).max(1024),
   sessionMinutes:z.number().int().min(5).max(1440).default(480)
 }).superRefine((s,ctx)=>{
   const hub=new URL(s.hubUrl),origin=new URL(s.origin);
-  const local=(u:URL)=>u.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(u.hostname);
+  const local=(u:URL)=>u.protocol==='http:'&&loopback.has(u.hostname);
   // Plain HTTP stays on this machine: it is how the gateway listens by default.
   if(!(hub.protocol==='https:'||local(hub))||hub.username||hub.password||hub.pathname!=='/'||hub.search||hub.hash)ctx.addIssue({code:'custom',message:'HUB_URL must be an HTTPS origin without credentials or path (HTTP only for a hub on this machine)'});
   if(origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash||!(origin.protocol==='https:'||local(origin)))ctx.addIssue({code:'custom',message:'DASHBOARD_ORIGIN must be an HTTPS origin (HTTP only for localhost)'});
+  // A reverse proxy or an open port lets others in, and the hub has no other sign-in.
+  if(s.password===undefined&&!(local(origin)&&s.listen?.length&&s.listen.every(address=>loopback.has(address))))ctx.addIssue({code:'custom',message:'Set DASHBOARD_PASSWORD: only a dashboard at http://localhost that listens on this machine alone works without one'});
   if(s.password===s.token)ctx.addIssue({code:'custom',message:'Dashboard password and hub token must differ'});
 });
 export type DashboardSettings=z.infer<typeof settings>;
@@ -69,9 +74,16 @@ export function makeDashboard(input:DashboardSettings,opts:{fetcher?:typeof fetc
   return app;
 }
 
+export function settingsFromEnv(env:NodeJS.ProcessEnv):DashboardSettings{
+  const secret=(name:string)=>env[name+'_FILE']?readFileSync(env[name+'_FILE']!,'utf8').trim():env[name]??'';
+  return {hubUrl:env.HUB_URL??'',origin:env.DASHBOARD_ORIGIN??'http://localhost:8788',password:secret('DASHBOARD_PASSWORD')||undefined,token:secret('DASHBOARD_HUB_TOKEN'),
+    // Inside a container the host is 0.0.0.0; compose.dashboard.yaml says where the port is published.
+    listen:[env.DASHBOARD_PUBLISHED_IP??env.DASHBOARD_HOST??'127.0.0.1'],sessionMinutes:Number(env.DASHBOARD_SESSION_MINUTES??480)};
+}
+
 export async function startDashboard(assets?:string){
-  const secret=(name:string)=>process.env[name+'_FILE']?readFileSync(process.env[name+'_FILE']!,'utf8').trim():process.env[name]??'';
-  const app=makeDashboard({hubUrl:process.env.HUB_URL??'',origin:process.env.DASHBOARD_ORIGIN??'http://localhost:8788',password:secret('DASHBOARD_PASSWORD'),token:secret('DASHBOARD_HUB_TOKEN'),sessionMinutes:Number(process.env.DASHBOARD_SESSION_MINUTES??480)},{assets});
+  const config=settingsFromEnv(process.env),app=makeDashboard(config,{assets});
+  if(!config.password)app.log.info('No DASHBOARD_PASSWORD is set: everyone who uses this machine can open the dashboard and change budgets');
   for(const signal of ['SIGINT','SIGTERM'] as const)process.once(signal,()=>{void app.close().then(()=>process.exit(0)).catch(()=>process.exit(1));});
   await app.listen({host:process.env.DASHBOARD_HOST??'127.0.0.1',port:Number(process.env.DASHBOARD_PORT??8788)});
 }

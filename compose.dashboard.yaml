@@ -10,6 +10,8 @@ services:
     environment:
       HUB_URL: "${HUB_URL:?Set HUB_URL in .env.dashboard}"
       DASHBOARD_ORIGIN: "${DASHBOARD_ORIGIN:-http://localhost:8788}"
+      # Without a password the dashboard starts only when this is a loopback address.
+      DASHBOARD_PUBLISHED_IP: "${DASHBOARD_BIND_IP:-127.0.0.1}"
       DASHBOARD_SESSION_MINUTES: "${DASHBOARD_SESSION_MINUTES:-480}"
       DASHBOARD_HUB_TOKEN_FILE: /run/secrets/dashboard_token
       DASHBOARD_PASSWORD_FILE: /run/secrets/dashboard_password
